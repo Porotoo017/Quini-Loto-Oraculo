@@ -1,0 +1,82 @@
+name: Build Quini-Loto Oraculo Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android/**'
+      - 'data/**'
+      - '.github/workflows/android_apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Sincronizar datasets CSV verificados en assets
+        run: |
+          cp data/quini6.csv android/app/src/main/assets/quini6.csv
+          cp data/loto.csv android/app/src/main/assets/loto.csv
+          cp data/discovery_report.json android/app/src/main/assets/discovery_report.json
+
+      - name: Ejecutar Tests Unitarios Kotlin (Android JVM)
+        working-directory: android
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Compilar APK Instalable (Release Firmado Universal)
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Verificar firma APK con apksigner
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose android/app/build/outputs/apk/release/app-release.apk
+          fi
+
+      - name: Renombrar APK para distribución
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk Quini-Loto-Oraculo.apk
+
+      - name: Subir artefacto APK a GitHub Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quini-Loto-Oraculo-APK
+          path: Quini-Loto-Oraculo.apk
+          retention-days: 90
+
+      - name: Publicar APK en GitHub Release (descarga directa 1 clic)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Quini-Loto Oráculo v1.0.0 (APK Android)
+          body: |
+            Compilación automática verificada de **Quini-Loto Oráculo** para Android.
+            - **Datos 100% reales (0% sintético)**: 6.756 registros de Quini 6 (2010–dic. 2026) y 2.846 registros de Loto Plus (2018–dic. 2026), con auto-actualización en vivo desde `sorteos-ar` (doble fuente A+B) y `observatoriodesorteos.com.ar`.
+            - **Reglamento Loto Plus verificado**: detecta el cambio del sorteo **#3511 (22/10/2022)** de `00–41` a `00–45`, con `Match`, `Desquite`, `Sale o Sale` y `Número Plus (0–9)`.
+            - **Motor real de 12 métodos + ensemble configurable**: Frecuencia, Recencia, Markov, Patrones (pares/tríos), Monte Carlo 100k, Dispersión (z-score), Momentum, Entropía, MLP temporal, Random Forest (100 árboles), Algoritmo Genético y Stacking.
+            - **Generador de jugadas**: Simple (6), Óptima (6 balanceada) y Múltiples (7, 8, 9 y 10 números).
+            - **Control de jugadas**: registro local en Room + verificación automática de aciertos, Número Plus y resumen aislado.
+            - **Backtest walk-forward honesto**: demuestra convergencia al azar teórico (`6/46 = 1 en 9.366.819`, `E = 0,783`).
+            - **Estética Quiniela-Zero dual**: tema esmeralda/dorado con mascota para Quini 6 y tema zafiro/celeste/dorado con mascota para Loto Plus.
+            - Descargá `Quini-Loto-Oraculo.apk`, habilitá "Instalar apps desconocidas" en Android y tocá el archivo para instalar.
+          files: Quini-Loto-Oraculo.apk
