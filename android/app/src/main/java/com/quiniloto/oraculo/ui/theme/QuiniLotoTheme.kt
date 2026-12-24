@@ -15,12 +15,12 @@ import androidx.compose.ui.unit.sp
 import com.quiniloto.oraculo.R
 import com.quiniloto.oraculo.core.model.JuegoLotto
 
-val GoldBright = Color(0xFFEAB308)
-val GoldLight = Color(0xFFFEF08A)
-val GoldDeep = Color(0xFFCA8A04)
-val VerifiedGreen = Color(0xFF22C55E)
+val GoldBright = Color(0xFFF5C542)
+val GoldLight = Color(0xFFFFEBA8)
+val GoldDeep = Color(0xFFB8860B)
+val VerifiedColor = Color(0xFF38BDF8)
 val PendingAmber = Color(0xFFF59E0B)
-val AlertRed = Color(0xFFEF4444)
+val AlertRed = Color(0xFFF43F5E)
 
 val SpaceGroteskFamily = FontFamily(
     Font(R.font.space_grotesk_regular, FontWeight.Normal),
@@ -47,32 +47,34 @@ data class GamePalette(
     val subtleText: Color
 )
 
+// Quini 6: Carbon Obsidian-Bordeaux + Royal Crimson + Brushed Champagne Gold (sin verde)
 val Quini6Palette = GamePalette(
-    bgTop = Color(0xFF04130D),
-    bgBottom = Color(0xFF082016),
-    cardBg = Color(0xD90A1713),
-    cardBgAlt = Color(0xE610241D),
-    cardBorder = Color(0x552E6D55),
-    accent = Color(0xFF10B981),
-    accentDeep = Color(0xFF065F46),
-    ballTop = Color(0xFF17D493),
-    ballBottom = Color(0xFF054E37),
-    onAccent = Color(0xFF031710),
-    subtleText = Color(0xFFBBD6C9)
+    bgTop = Color(0xFF0E0609),
+    bgBottom = Color(0xFF210912),
+    cardBg = Color(0xD6160A0F),
+    cardBgAlt = Color(0xE8241118),
+    cardBorder = Color(0x669F1239),
+    accent = Color(0xFFFB415B),
+    accentDeep = Color(0xFF881337),
+    ballTop = Color(0xFF60C6FF),
+    ballBottom = Color(0xFF0B4D8C),
+    onAccent = Color(0xFFFFFFFF),
+    subtleText = Color(0xFFE4C9D2)
 )
 
+// Loto Plus: Midnight Obsidian-Navy + Imperial Sapphire/Steel Blue + Scarlet & Champagne Gold
 val LotoPalette = GamePalette(
-    bgTop = Color(0xFF040A18),
-    bgBottom = Color(0xFF0A1B38),
-    cardBg = Color(0xD9081326),
-    cardBgAlt = Color(0xE60F2242),
-    cardBorder = Color(0x553878C2),
-    accent = Color(0xFF38BDF8),
-    accentDeep = Color(0xFF0C4A6E),
-    ballTop = Color(0xFF56CCF2),
-    ballBottom = Color(0xFF0C3B78),
-    onAccent = Color(0xFF041321),
-    subtleText = Color(0xFFBCD4EE)
+    bgTop = Color(0xFF060914),
+    bgBottom = Color(0xFF121A36),
+    cardBg = Color(0xD60B1022),
+    cardBgAlt = Color(0xE8131B38),
+    cardBorder = Color(0x663B6EC2),
+    accent = Color(0xFF60A5FA),
+    accentDeep = Color(0xFF1E3A8A),
+    ballTop = Color(0xFFFF6B6B),
+    ballBottom = Color(0xFF8B0E1D),
+    onAccent = Color(0xFF050D1E),
+    subtleText = Color(0xFFC8D5EB)
 )
 
 val LocalGamePalette = staticCompositionLocalOf { Quini6Palette }
@@ -130,7 +132,7 @@ fun QuiniLotoTheme(
     val palette = if (juego == JuegoLotto.QUINI6) Quini6Palette else LotoPalette
     val scheme = darkColorScheme(
         primary = GoldBright,
-        onPrimary = Color(0xFF1A1400),
+        onPrimary = Color(0xFF1A1200),
         secondary = palette.accent,
         onSecondary = palette.onAccent,
         background = palette.bgTop,

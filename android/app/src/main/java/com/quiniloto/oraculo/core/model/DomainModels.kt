@@ -191,7 +191,9 @@ data class JugadaSugerida(
     val suma: Int,
     val pares: Int,
     val impares: Int,
-    val justificacion: String
+    val justificacion: String,
+    val indiceNoComunPct: Double = 50.0, // >50% = menos elegida por humanos (menos reparto si sale)
+    val bajosAltos: String = "3 / 3"
 )
 
 data class AnalisisOraculoResult(
@@ -215,6 +217,12 @@ data class AnalisisOraculoResult(
 /**
  * Resultados del backtest walk-forward honesto (causal, cero fuga de datos).
  */
+data class MethodBacktestStat(
+    val nombre: String,
+    val promedioAciertos: Double,
+    val diferenciaVsAzar: Double
+)
+
 data class BacktestPoint(
     val concurso: Int,
     val fechaIso: String,
@@ -232,6 +240,11 @@ data class BacktestResult(
     val promedioTeoricoAzar: Double,
     val diferenciaVsAzar: Double,
     val maxAciertos: Int,
+    val brierObservado: Double = 0.0,
+    val brierTeorico: Double = 0.0,
+    val logLossObservado: Double = 0.0,
+    val logLossTeorico: Double = 0.0,
+    val comparativaMetodos: List<MethodBacktestStat> = emptyList(),
     val distribucionObservada: IntArray, // índices 0..6
     val distribucionTeoricaPct: DoubleArray, // índices 0..6 (%)
     val curvaAcumulada: List<BacktestPoint>,

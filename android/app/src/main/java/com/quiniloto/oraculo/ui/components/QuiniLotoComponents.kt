@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -47,7 +46,6 @@ import com.quiniloto.oraculo.ui.theme.GoldDeep
 import com.quiniloto.oraculo.ui.theme.GoldLight
 import com.quiniloto.oraculo.ui.theme.JetBrainsMonoFamily
 import com.quiniloto.oraculo.ui.theme.LocalGamePalette
-import com.quiniloto.oraculo.ui.theme.SpaceGroteskFamily
 import kotlin.math.max
 
 @Composable
@@ -62,7 +60,7 @@ fun GlassCard(
         shape = RoundedCornerShape(20.dp),
         color = palette.cardBg,
         border = BorderStroke(1.dp, borderColor ?: palette.cardBorder),
-        shadowElevation = 6.dp
+        shadowElevation = 8.dp
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -81,25 +79,25 @@ fun LottoBall(
 ) {
     val palette = LocalGamePalette.current
     val topColor = when {
-        plusStyle -> Color(0xFFFFD54F)
+        plusStyle -> Color(0xFFFFE57F)
         goldStyle -> GoldLight
         else -> palette.ballTop
     }
     val midColor = when {
         plusStyle -> Color(0xFFF59E0B)
         goldStyle -> GoldBright
-        else -> palette.accent
+        else -> if (palette.ballTop.red > palette.ballTop.blue) Color(0xFFE11D48) else Color(0xFF0EA5E9)
     }
     val botColor = when {
-        plusStyle -> Color(0xFFB45309)
+        plusStyle -> Color(0xFF9A3412)
         goldStyle -> GoldDeep
         else -> palette.ballBottom
     }
     val textColor = if (goldStyle || plusStyle) Color(0xFF1A1200) else Color.White
     val borderCol = when {
         highlighted -> GoldLight
-        plusStyle -> GoldLight.copy(alpha = 0.85f)
-        goldStyle -> GoldLight.copy(alpha = 0.7f)
+        plusStyle -> GoldLight.copy(alpha = 0.9f)
+        goldStyle -> GoldLight.copy(alpha = 0.72f)
         else -> Color.White.copy(alpha = 0.35f)
     }
     val label = if (plusStyle) "+$numero" else numero.toString().padStart(2, '0')
@@ -117,7 +115,7 @@ fun LottoBall(
                 Brush.radialGradient(
                     colors = listOf(topColor, midColor, botColor),
                     center = Offset(size.value * 0.65f, size.value * 0.55f),
-                    radius = size.value * 1.9f
+                    radius = size.value * 2.0f
                 )
             )
             .border(if (highlighted) 2.dp else 1.2.dp, borderCol, CircleShape),
@@ -133,20 +131,21 @@ fun LottoBall(
     }
 }
 
+/**
+ * Logo oficial/emblemático en PNG transparente sin recuadro ni círculo blanco.
+ */
 @Composable
-fun GameMedallionLogo(
+fun GameWordmarkLogo(
     juego: JuegoLotto,
-    size: Dp = 44.dp
+    height: Dp = 36.dp,
+    modifier: Modifier = Modifier
 ) {
     val resId = if (juego == JuegoLotto.QUINI6) R.drawable.quini6_logo else R.drawable.loto_logo
     Image(
         painter = painterResource(resId),
         contentDescription = juego.label,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .border(1.5.dp, GoldBright.copy(alpha = 0.75f), CircleShape)
+        contentScale = ContentScale.Fit,
+        modifier = modifier.height(height)
     )
 }
 
@@ -159,48 +158,38 @@ fun GameSwitcherRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(palette.cardBg)
-            .border(1.dp, palette.cardBorder, RoundedCornerShape(16.dp))
-            .padding(4.dp),
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(18.dp))
+            .padding(5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         JuegoLotto.entries.forEach { game ->
             val selected = game == activeJuego
-            val selBg = if (game == JuegoLotto.QUINI6) Color(0xFF0E4D36) else Color(0xFF0D3566)
-            val selBorder = if (game == JuegoLotto.QUINI6) Color(0xFF10B981) else Color(0xFF38BDF8)
-            Row(
+            val selBg = if (game == JuegoLotto.QUINI6) Color(0xFF3E0A18) else Color(0xFF102047)
+            val selBorder = if (game == JuegoLotto.QUINI6) Color(0xFFFB415B) else GoldBright
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(13.dp))
                     .background(if (selected) selBg else Color.Transparent)
                     .border(
-                        width = if (selected) 1.2.dp else 0.dp,
+                        width = if (selected) 1.3.dp else 0.dp,
                         color = if (selected) selBorder else Color.Transparent,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(13.dp)
                     )
                     .clickable { onSelect(game) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                GameMedallionLogo(juego = game, size = 26.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = game.label,
-                        fontFamily = SpaceGroteskFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = if (selected) Color.White else palette.subtleText
-                    )
-                    Text(
-                        text = if (game == JuegoLotto.QUINI6) "00–45 · Mié/Dom" else "00–45 · Mié/Sáb",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 9.sp,
-                        color = if (selected) GoldLight else palette.subtleText.copy(alpha = 0.7f)
-                    )
-                }
+                GameWordmarkLogo(juego = game, height = 30.dp)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (game == JuegoLotto.QUINI6) "00–45 · Mié / Dom" else "00–45 · Mié / Sáb",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 9.sp,
+                    color = if (selected) GoldLight else palette.subtleText.copy(alpha = 0.65f)
+                )
             }
         }
     }
@@ -229,7 +218,6 @@ fun CumulativeBacktestChart(
         fun mapY(v: Double): Float = h - (((v - minVal) / (maxVal - minVal)).toFloat().coerceIn(0f, 1f) * h)
         fun mapX(i: Int): Float = (i.toFloat() / (points.size - 1).coerceAtLeast(1)) * w
 
-        // Líneas guía horizontales
         listOf(0.5, 1.0, 1.5).forEach { grid ->
             if (grid <= maxVal) {
                 drawLine(
@@ -241,7 +229,6 @@ fun CumulativeBacktestChart(
             }
         }
 
-        // Línea teórica del azar (punteada dorada)
         val ty = mapY(theoryMean)
         drawLine(
             color = GoldBright,
@@ -251,7 +238,6 @@ fun CumulativeBacktestChart(
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
         )
 
-        // Curva acumulada real del Oráculo
         val path = Path()
         points.forEachIndexed { idx, pt ->
             val x = mapX(idx)

@@ -99,7 +99,7 @@ import com.quiniloto.oraculo.core.model.formatPozoCorto
 import com.quiniloto.oraculo.ui.MainUiState
 import com.quiniloto.oraculo.ui.QuiniLotoViewModel
 import com.quiniloto.oraculo.ui.components.CumulativeBacktestChart
-import com.quiniloto.oraculo.ui.components.GameMedallionLogo
+import com.quiniloto.oraculo.ui.components.GameWordmarkLogo
 import com.quiniloto.oraculo.ui.components.GameSwitcherRow
 import com.quiniloto.oraculo.ui.components.GlassCard
 import com.quiniloto.oraculo.ui.components.HitDistributionChart
@@ -111,7 +111,7 @@ import com.quiniloto.oraculo.ui.theme.JetBrainsMonoFamily
 import com.quiniloto.oraculo.ui.theme.LocalGamePalette
 import com.quiniloto.oraculo.ui.theme.QuiniLotoTheme
 import com.quiniloto.oraculo.ui.theme.SpaceGroteskFamily
-import com.quiniloto.oraculo.ui.theme.VerifiedGreen
+import com.quiniloto.oraculo.ui.theme.VerifiedColor
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -157,9 +157,9 @@ fun QuiniLotoRootScreen(vm: QuiniLotoViewModel) {
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                palette.bgTop.copy(alpha = 0.72f),
-                                palette.bgTop.copy(alpha = 0.48f),
-                                palette.bgBottom.copy(alpha = 0.62f)
+                                palette.bgTop.copy(alpha = 0.60f),
+                                palette.bgTop.copy(alpha = 0.36f),
+                                palette.bgBottom.copy(alpha = 0.50f)
                             )
                         )
                     )
@@ -172,7 +172,7 @@ fun QuiniLotoRootScreen(vm: QuiniLotoViewModel) {
                     SnackbarHost(snackbarHostState) { data ->
                         Snackbar(
                             snackbarData = data,
-                            containerColor = Color(0xFF102027),
+                            containerColor = Color(0xFF1B1018),
                             contentColor = Color.White,
                             shape = RoundedCornerShape(14.dp)
                         )
@@ -276,20 +276,20 @@ private fun TopHeaderBar(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GameMedallionLogo(juego = state.activeJuego, size = 40.dp)
-            Spacer(modifier = Modifier.width(12.dp))
+            GameWordmarkLogo(juego = state.activeJuego, height = 38.dp)
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Quini-Loto Oráculo",
+                    text = "Oráculo v2.0",
                     fontFamily = SpaceGroteskFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
+                    fontSize = 15.sp,
                     color = GoldBright
                 )
                 Text(
-                    text = "${state.activeJuego.label} · ${state.activeModalidad.label}",
+                    text = state.activeModalidad.label,
                     fontFamily = SpaceGroteskFamily,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     color = palette.subtleText
                 )
             }
@@ -325,7 +325,7 @@ private fun BottomNavBar(
 ) {
     val palette = LocalGamePalette.current
     Surface(
-        color = Color(0xEE071014),
+        color = Color(0xF00B080D),
         border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.6f)),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -433,13 +433,8 @@ private fun InicioTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = state.activeJuego.label,
-                        fontFamily = SpaceGroteskFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                        color = Color.White
-                    )
+                    GameWordmarkLogo(juego = state.activeJuego, height = 42.dp)
+                    Spacer(modifier = Modifier.height(4.dp))
                     val last = an?.ultimoSorteo
                     Text(
                         text = if (last != null) {
@@ -498,7 +493,7 @@ private fun InicioTab(
                     text = "Próximo sorteo: ${formatFechaAr(prox.fechaIso)} (Conc. ${prox.concurso}) · Fuente doble validada",
                     fontFamily = SpaceGroteskFamily,
                     fontSize = 11.sp,
-                    color = VerifiedGreen
+                    color = VerifiedColor
                 )
             }
         }
@@ -575,8 +570,8 @@ private fun InicioTab(
                 ) {
                     MetricChip("Score medio", String.format("%.3f", sug.scoreMedio))
                     MetricChip("Agreement", "${sug.agreementMedioPct.roundToInt()}%")
-                    MetricChip("Par/Impar", "${sug.pares} / ${sug.impares}")
-                    MetricChip("Suma", "${sug.suma}")
+                    MetricChip("No común", "${sug.indiceNoComunPct.roundToInt()}%")
+                    MetricChip("B/A · Sum", "${sug.bajosAltos} · ${sug.suma}")
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -662,7 +657,7 @@ private fun InicioTab(
                 Text(
                     text = if (bt != null) "p = ${String.format("%.2f", bt.pValorAproximado)} · honesto" else "Calculando...",
                     fontSize = 10.sp,
-                    color = VerifiedGreen
+                    color = VerifiedColor
                 )
             }
         }
@@ -870,7 +865,7 @@ private fun PlaySuggestionCard(
                     color = if (isHero) GoldBright else Color.White
                 )
                 Text(
-                    text = "${sug.combinaciones6} comb. de 6 · Agr. ${sug.agreementMedioPct.roundToInt()}% · Score ${String.format("%.3f", sug.scoreMedio)}",
+                    text = "${sug.combinaciones6} comb. · Agr. ${sug.agreementMedioPct.roundToInt()}% · No común ${sug.indiceNoComunPct.roundToInt()}% · Score ${String.format("%.3f", sug.scoreMedio)}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 10.sp,
                     color = palette.subtleText
@@ -1034,7 +1029,7 @@ private fun JugadasTab(
                         text = "Módulo aislado · Costo: ${formatArs(res.costoTotalArs)} · Premios ref.: ${formatArs(res.premioTotalArs)} · ROI: ${String.format("%+.1f%%", res.roiPct)}",
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 10.sp,
-                        color = if (res.roiPct >= 0) VerifiedGreen else palette.subtleText
+                        color = if (res.roiPct >= 0) VerifiedColor else palette.subtleText
                     )
                 }
             }
@@ -1101,7 +1096,7 @@ private fun JugadasTab(
                         fontWeight = FontWeight.Bold,
                         color = when {
                             j.verificada && j.aciertos >= 4 -> GoldBright
-                            j.verificada -> VerifiedGreen
+                            j.verificada -> VerifiedColor
                             else -> palette.subtleText
                         }
                     )
@@ -1141,7 +1136,7 @@ private fun AddJugadaDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0D1B22),
+        containerColor = Color(0xFF140D15),
         title = { Text("Registrar Jugada", color = GoldBright, fontWeight = FontWeight.Bold) },
         text = {
             Column(
@@ -1167,7 +1162,7 @@ private fun AddJugadaDialog(
                     juego.modalidades.forEach { m ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (m == mod) Color(0xFF1E4E43) else Color.White.copy(alpha = 0.08f),
+                            color = if (m == mod) Color(0xFF6B1830) else Color.White.copy(alpha = 0.08f),
                             modifier = Modifier.clickable { mod = m }
                         ) {
                             Text(m.shortLabel, color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
@@ -1321,8 +1316,8 @@ private fun BacktestTab(
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (bt.pValorAproximado >= 0.05) VerifiedGreen.copy(alpha = 0.14f) else GoldBright.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, if (bt.pValorAproximado >= 0.05) VerifiedGreen else GoldBright)
+                    color = if (bt.pValorAproximado >= 0.05) VerifiedColor.copy(alpha = 0.14f) else GoldBright.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, if (bt.pValorAproximado >= 0.05) VerifiedColor else GoldBright)
                 ) {
                     Text(
                         text = bt.conclusionHonesta,
@@ -1337,6 +1332,36 @@ private fun BacktestTab(
                 Text("Promedio acumulado de aciertos vs Azar teórico", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                 Text("Línea de color: Oráculo · Línea dorada punteada: 0,783 (6×6/46)", fontSize = 10.sp, color = palette.subtleText)
                 CumulativeBacktestChart(points = bt.curvaAcumulada, theoryMean = bt.promedioTeoricoAzar)
+            }
+
+            GlassCard {
+                Text("Calibración exacta (Brier y Log-Loss)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GoldBright)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    MetricChip("Brier obs.", String.format("%.4f", bt.brierObservado))
+                    MetricChip("Brier teor.", String.format("%.4f", bt.brierTeorico))
+                    MetricChip("LogL obs.", String.format("%.4f", bt.logLossObservado))
+                    MetricChip("LogL teor.", String.format("%.4f", bt.logLossTeorico))
+                }
+                if (bt.comparativaMetodos.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Comparativa por familia de método (${bt.sorteosEvaluados} sort.)", fontSize = 11.sp, color = palette.subtleText)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    bt.comparativaMetodos.forEach { st ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(st.nombre, fontSize = 12.sp, color = Color.White)
+                            Text(
+                                text = "${String.format("%.3f", st.promedioAciertos)} (${String.format("%+.3f", st.diferenciaVsAzar)})",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                color = if (st.diferenciaVsAzar >= 0) GoldBright else palette.subtleText
+                            )
+                        }
+                    }
+                }
             }
 
             GlassCard {
@@ -1428,7 +1453,7 @@ private fun MetodoTab(
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
-            Text(state.syncMessage, fontSize = 11.sp, color = VerifiedGreen)
+            Text(state.syncMessage, fontSize = 11.sp, color = VerifiedColor)
             Spacer(modifier = Modifier.height(8.dp))
             Button(
                 onClick = onSync,
