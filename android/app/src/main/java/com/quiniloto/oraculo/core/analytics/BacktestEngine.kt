@@ -210,6 +210,10 @@ object BacktestEngine {
         val z = if (se > 1e-9) (obsMean - theoryMean) / se else 0.0
         val pVal = (2.0 * (1.0 - normalCdf(abs(z)))).coerceIn(0.0, 1.0)
         val diff = obsMean - theoryMean
+        val hit2Plus = ((obsDist[2] + obsDist[3] + obsDist[4] + obsDist[5] + obsDist[6]) * 100.0) / countToEval
+        val hit3Plus = ((obsDist[3] + obsDist[4] + obsDist[5] + obsDist[6]) * 100.0) / countToEval
+        val ciLow = (obsMean - 1.96 * se).coerceAtLeast(0.0)
+        val ciHigh = (obsMean + 1.96 * se).coerceAtMost(6.0)
         val denom = (countToEval * poolSize).toDouble()
 
         val comparativa = listOf(
@@ -239,6 +243,10 @@ object BacktestEngine {
             promedioTeoricoAzar = theoryMean,
             diferenciaVsAzar = diff,
             maxAciertos = maxHit,
+            hitRate2PlusPct = hit2Plus,
+            hitRate3PlusPct = hit3Plus,
+            ci95Low = ciLow,
+            ci95High = ciHigh,
             brierObservado = brierSum / denom,
             brierTeorico = brierTheo,
             logLossObservado = llSum / denom,

@@ -5,20 +5,29 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.ViewModelProvider
 import com.quiniloto.oraculo.ui.QuiniLotoViewModel
 import com.quiniloto.oraculo.ui.screens.QuiniLotoRootScreen
 
 class MainActivity : ComponentActivity() {
+    private lateinit var vm: QuiniLotoViewModel
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#071014"))
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0B080D"))
         )
+        vm = ViewModelProvider(this)[QuiniLotoViewModel::class.java]
         setContent {
-            val vm: QuiniLotoViewModel = viewModel()
             QuiniLotoRootScreen(vm)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::vm.isInitialized) {
+            vm.refreshIfStale()
         }
     }
 }

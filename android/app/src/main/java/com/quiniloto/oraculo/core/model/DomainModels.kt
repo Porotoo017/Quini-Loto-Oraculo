@@ -166,7 +166,9 @@ data class NumeroScore(
     val frecuenciaTotal: Int,
     val atrasoSorteos: Int,
     val zScore: Double,
-    val momentumDelta: Double
+    val momentumDelta: Double,
+    val consensoFamilias: Int = 0, // 0..4 familias independientes (Estadística, Temporal, Relacional, ML)
+    val estabilidadVentanasPct: Double = 50.0 // estabilidad entre ventanas 120 / 300 / todo
 ) {
     val label: String get() = numero.toString().padStart(2, '0')
     val confianzaAgreementPct: Double get() = (agreementCount / 12.0) * 100.0
@@ -178,8 +180,22 @@ enum class TipoJugadaSugerida(val label: String) {
     MULTIPLE_8("Múltiple (8)"),
     MULTIPLE_9("Múltiple (9)"),
     MULTIPLE_10("Múltiple (10)"),
-    OPTIMA("Óptima (6 bal.)")
+    OPTIMA("Óptima (6 bal.)"),
+    RUEDA_1("Rueda 1/3 (6)"),
+    RUEDA_2("Rueda 2/3 (6)"),
+    RUEDA_3("Rueda 3/3 (6)")
 }
+
+/**
+ * Resumen agrupado de un concurso con todas sus modalidades (para pestaña Últimos y control dual).
+ */
+data class ConcursoResumen(
+    val juego: JuegoLotto,
+    val concurso: Int,
+    val fechaIso: String,
+    val modalidades: Map<ModalidadLotto, SorteoLotto>,
+    val numeroPlus: Int? = null
+)
 
 data class JugadaSugerida(
     val tipo: TipoJugadaSugerida,
@@ -208,6 +224,7 @@ data class AnalisisOraculoResult(
     val sugerenciaSimple: JugadaSugerida,
     val sugerenciaOptima: JugadaSugerida,
     val multiples: List<JugadaSugerida>,
+    val rueda3Boletas: List<JugadaSugerida> = emptyList(),
     val pesosUsados: Map<MetodoScoring, Double>,
     val pesosGeneticosOptimizados: Map<MetodoScoring, Double>,
     val plusRanking: List<Pair<Int, Double>> = emptyList(),
@@ -240,6 +257,10 @@ data class BacktestResult(
     val promedioTeoricoAzar: Double,
     val diferenciaVsAzar: Double,
     val maxAciertos: Int,
+    val hitRate2PlusPct: Double = 0.0,
+    val hitRate3PlusPct: Double = 0.0,
+    val ci95Low: Double = 0.0,
+    val ci95High: Double = 0.0,
     val brierObservado: Double = 0.0,
     val brierTeorico: Double = 0.0,
     val logLossObservado: Double = 0.0,

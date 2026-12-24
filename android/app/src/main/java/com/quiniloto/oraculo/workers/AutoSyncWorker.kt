@@ -39,10 +39,10 @@ class AutoSyncWorker(
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
-            val req = PeriodicWorkRequestBuilder<AutoSyncWorker>(12, TimeUnit.HOURS)
+            val req = PeriodicWorkRequestBuilder<AutoSyncWorker>(6, TimeUnit.HOURS)
                 .setConstraints(constraints)
                 .build()
-            wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req)
+            wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, req)
         }
     }
 }

@@ -63,7 +63,12 @@ class OraculoEngineTests {
                 assertTrue(v.isFinite() && v in 0.0..1.0)
             }
             assertTrue(ns.agreementCount in 0..12)
+            assertTrue(ns.consensoFamilias in 0..4)
+            assertTrue(ns.estabilidadVentanasPct in 0.0..100.0)
         }
+        assertEquals(3, res.rueda3Boletas.size)
+        val wheelNums = res.rueda3Boletas.flatMap { it.numeros }
+        assertEquals(18, wheelNums.distinct().size)
         assertEquals(6, res.sugerenciaSimple.numeros.distinct().size)
         assertEquals(6, res.sugerenciaOptima.numeros.distinct().size)
         assertEquals(7, res.multiples.first().numeros.distinct().size)
@@ -83,6 +88,8 @@ class OraculoEngineTests {
         assertEquals(120, bt.sorteosEvaluados)
         assertEquals(120, bt.distribucionObservada.sum())
         assertTrue(kotlin.math.abs(bt.promedioAciertosOraculo - bt.promedioTeoricoAzar) < 0.35)
+        assertTrue(bt.ci95Low <= bt.promedioAciertosOraculo && bt.promedioAciertosOraculo <= bt.ci95High)
+        assertTrue(bt.hitRate2PlusPct in 0.0..100.0 && bt.hitRate3PlusPct in 0.0..100.0)
     }
 
     @Test

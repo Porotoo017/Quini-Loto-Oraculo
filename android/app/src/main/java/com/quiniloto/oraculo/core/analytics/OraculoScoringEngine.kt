@@ -392,6 +392,36 @@ object OraculoScoringEngine {
             for (n in top12) agreementCounts[n]++
         }
 
+        // --- v2.1.0: Consenso de 4 familias independientes + Estabilidad multi-ventana (120 / 300 / Todo) ---
+        val famStatsTop = (0 until poolSize).sortedByDescending {
+            (methodArrays[MetodoScoring.FRECUENCIA]!![it] + methodArrays[MetodoScoring.MONTE_CARLO]!![it] + methodArrays[MetodoScoring.DISPERSION]!![it]) / 3.0
+        }.take(14).toSet()
+        val famTempTop = (0 until poolSize).sortedByDescending {
+            (methodArrays[MetodoScoring.RECENCIA]!![it] + methodArrays[MetodoScoring.MOMENTUM]!![it] + methodArrays[MetodoScoring.ENTROPIA]!![it]) / 3.0
+        }.take(14).toSet()
+        val famRelTop = (0 until poolSize).sortedByDescending {
+            (methodArrays[MetodoScoring.MARKOV]!![it] + methodArrays[MetodoScoring.PATRONES]!![it]) / 2.0
+        }.take(14).toSet()
+        val famMlTop = (0 until poolSize).sortedByDescending {
+            (methodArrays[MetodoScoring.MLP]!![it] + methodArrays[MetodoScoring.RANDOM_FOREST]!![it] + methodArrays[MetodoScoring.GENETICO]!![it] + methodArrays[MetodoScoring.STACKING]!![it]) / 4.0
+        }.take(14).toSet()
+
+        fun windowRate(win: Int): DoubleArray {
+            val use = workingDraws.takeLast(min(win, nMod))
+            val cnt = IntArray(poolSize)
+            for (d in use) for (num in d.numeros) cnt[num]++
+            val denom = max(1.0, use.size * 6.0 / poolSize)
+            return DoubleArray(poolSize) { v -> cnt[v] / denom }
+        }
+        val wr120 = windowRate(120)
+        val wr300 = windowRate(300)
+        val wrAll = windowRate(nMod)
+        val stabilityPctArr = DoubleArray(poolSize) { v ->
+            val avg = (wr120[v] + wr300[v] + wrAll[v]) / 3.0
+            val spread = (abs(wr120[v] - avg) + abs(wr300[v] - avg) + abs(wrAll[v] - avg)) / 3.0
+            (100.0 - spread * 95.0).coerceIn(15.0, 99.0)
+        }
+
         val normWeights = normalizeWeights(weightsInput)
         val ranking = (0 until poolSize).map { v ->
             var ensemble = 0.0
@@ -401,17 +431,32 @@ object OraculoScoringEngine {
                 perMethod[m] = sv
                 ensemble += sv * (normWeights[m] ?: 0.0)
             }
+            val famCount = (if (v in famStatsTop) 1 else 0) +
+                (if (v in famTempTop) 1 else 0) +
+                (if (v in famRelTop) 1 else 0) +
+                (if (v in famMlTop) 1 else 0)
+            // Ajuste conservador de estabilidad multi-ventana y consenso independiente (sin sobreajuste)
+            val stabilityFactor = ((stabilityPctArr[v] - 50.0) / 100.0) * 0.035
+            val consensusBoost = (famCount / 4.0 - 0.5) * 0.04
+            val refinedScore = (ensemble + stabilityFactor + consensusBoost).coerceIn(0.0, 1.0)
             NumeroScore(
                 numero = v,
-                scoreEnsemble = ensemble.coerceIn(0.0, 1.0),
+                scoreEnsemble = refinedScore,
                 scoresPorMetodo = perMethod,
                 agreementCount = agreementCounts[v],
                 frecuenciaTotal = freqMod[v],
                 atrasoSorteos = atrasos[v],
                 zScore = zScores[v],
-                momentumDelta = momentumDeltas[v]
+                momentumDelta = momentumDeltas[v],
+                consensoFamilias = famCount,
+                estabilidadVentanasPct = stabilityPctArr[v]
             )
-        }.sortedWith(compareByDescending<NumeroScore> { it.scoreEnsemble }.thenByDescending { it.agreementCount }.thenBy { it.numero })
+        }.sortedWith(
+            compareByDescending<NumeroScore> { it.scoreEnsemble }
+                .thenByDescending { it.consensoFamilias }
+                .thenByDescending { it.agreementCount }
+                .thenBy { it.numero }
+        )
 
         val plusRanking = if (juego == JuegoLotto.LOTO) {
             val pCnt = IntArray(10)
@@ -458,6 +503,8 @@ object OraculoScoringEngine {
             )
         }
 
+        val rueda3 = buildDisjointWheel3(ranking, suggestedPlus, poolSize)
+
         val baseEntries = MetodoScoring.entries.take(10)
         val genWeightsMap = LinkedHashMap<MetodoScoring, Double>(12)
         for (i in baseEntries.indices) genWeightsMap[baseEntries[i]] = geneticWeightsArr[i] * 0.86
@@ -476,6 +523,7 @@ object OraculoScoringEngine {
             sugerenciaSimple = simplePlay,
             sugerenciaOptima = optimalPlay,
             multiples = multiples,
+            rueda3Boletas = rueda3,
             pesosUsados = normWeights,
             pesosGeneticosOptimizados = normalizeWeights(genWeightsMap),
             plusRanking = plusRanking,
@@ -898,6 +946,57 @@ object OraculoScoringEngine {
             justificacion = justificacion,
             indiceNoComunPct = antiCrowdingScore(sorted),
             bajosAltos = "$lows / ${sorted.size - lows}"
+        )
+    }
+
+    /**
+     * Construye 3 boletas simples disjuntas (18 números distintos) balanceadas por
+     * paridad y orden de score a partir de los 18 mejores candidatos del ranking.
+     */
+    private fun buildDisjointWheel3(
+        ranking: List<NumeroScore>,
+        plusNum: Int?,
+        poolSize: Int
+    ): List<JugadaSugerida> {
+        val top18 = ranking.take(min(18, ranking.size)).map { it.numero }
+        if (top18.size < 18) return emptyList()
+        val evens = top18.filter { it % 2 == 0 }
+        val odds = top18.filter { it % 2 != 0 }
+        val interleaved = ArrayList<Int>(18)
+        var ei = 0; var oi = 0
+        while (ei < evens.size || oi < odds.size) {
+            if (ei < evens.size) interleaved.add(evens[ei++])
+            if (oi < odds.size) interleaved.add(odds[oi++])
+        }
+        val b1 = ArrayList<Int>(6)
+        val b2 = ArrayList<Int>(6)
+        val b3 = ArrayList<Int>(6)
+        val order = intArrayOf(0, 1, 2, 2, 1, 0)
+        for (i in 0 until 18) {
+            when (order[i % 6]) {
+                0 -> b1.add(interleaved[i])
+                1 -> b2.add(interleaved[i])
+                else -> b3.add(interleaved[i])
+            }
+        }
+        val plusPool = if (plusNum != null) {
+            listOf(plusNum, (plusNum + 3) % 10, (plusNum + 7) % 10)
+        } else {
+            listOf(null, null, null)
+        }
+        return listOf(
+            buildJugada(
+                TipoJugadaSugerida.RUEDA_1, b1, plusPool[0], ranking,
+                "Cobertura disjunta A: 6 números únicos del Top 18 con draft balanceado."
+            ),
+            buildJugada(
+                TipoJugadaSugerida.RUEDA_2, b2, plusPool[1], ranking,
+                "Cobertura disjunta B: sin repetir números de la boleta 1 (amplía alcance a 12)."
+            ),
+            buildJugada(
+                TipoJugadaSugerida.RUEDA_3, b3, plusPool[2], ranking,
+                "Cobertura disjunta C: completa 18 números distintos de mayor consenso."
+            )
         )
     }
 }

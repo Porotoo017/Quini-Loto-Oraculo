@@ -9,6 +9,7 @@ import com.quiniloto.oraculo.core.analytics.OraculoScoringEngine
 import com.quiniloto.oraculo.core.model.AnalisisOraculoResult
 import com.quiniloto.oraculo.core.model.AppConfig
 import com.quiniloto.oraculo.core.model.BacktestResult
+import com.quiniloto.oraculo.core.model.ConcursoResumen
 import com.quiniloto.oraculo.core.model.JuegoLotto
 import com.quiniloto.oraculo.core.model.JugadaSugerida
 import com.quiniloto.oraculo.core.model.JugadaUsuario
@@ -48,6 +49,8 @@ data class MainUiState(
     val proximoLoto: ProximoSorteoInfo? = null,
     val totalQuini6Draws: Int = 0,
     val totalLotoDraws: Int = 0,
+    val recentQuini6: List<ConcursoResumen> = emptyList(),
+    val recentLoto: List<ConcursoResumen> = emptyList(),
     val analisis: AnalisisOraculoResult? = null,
     val backtest: BacktestResult? = null,
     val jugadasEvaluadas: List<JugadaUsuario> = emptyList(),
@@ -73,6 +76,7 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
     private val analisisState = MutableStateFlow<AnalisisOraculoResult?>(null)
     private val backtestState = MutableStateFlow<BacktestResult?>(null)
     private val toastState = MutableStateFlow<String?>(null)
+    private var lastSyncEpochMs: Long = 0L
 
     private val allDrawsFlow = db.sorteoDao().observeAll()
         .map { list -> list.mapNotNull { it.toDomain() } }
@@ -122,6 +126,8 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
             proximoLoto = extra[2] as ProximoSorteoInfo?,
             totalQuini6Draws = draws.count { it.juego == JuegoLotto.QUINI6 },
             totalLotoDraws = draws.count { it.juego == JuegoLotto.LOTO },
+            recentQuini6 = buildRecentConcursos(draws, JuegoLotto.QUINI6, 12),
+            recentLoto = buildRecentConcursos(draws, JuegoLotto.LOTO, 12),
             analisis = an,
             backtest = bt,
             jugadasEvaluadas = verif.first,
@@ -202,8 +208,17 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
         activeModState.value = mod
     }
 
-    fun refreshNow() {
+    fun refreshIfStale(maxAgeMs: Long = 15L * 60L * 1000L) {
+        if (!configState.value.autoUpdateEnabled) return
+        val now = System.currentTimeMillis()
+        if (now - lastSyncEpochMs >= maxAgeMs) {
+            refreshNow(silent = true)
+        }
+    }
+
+    fun refreshNow(silent: Boolean = false) {
         if (isSyncing.value) return
+        lastSyncEpochMs = System.currentTimeMillis()
         viewModelScope.launch {
             isSyncing.value = true
             val out = runCatching { syncManager.syncAll() }.getOrNull()
@@ -212,7 +227,9 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
                 prefs.saveLastSyncText(out.mensaje)
                 if (out.proximoQuini6 != null) proximoQuini6State.value = out.proximoQuini6
                 if (out.proximoLoto != null) proximoLotoState.value = out.proximoLoto
-                toastState.value = out.mensaje
+                if (!silent || out.mensaje.contains("+") || out.mensaje.contains("nuevo", ignoreCase = true)) {
+                    toastState.value = out.mensaje
+                }
             }
             isSyncing.value = false
         }
@@ -326,6 +343,59 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
             db.jugadaDao().deleteById(id)
             toastState.value = "Jugada eliminada."
         }
+    }
+
+    fun guardarRuedaCompleta(rueda: List<JugadaSugerida>) {
+        val juego = activeJuegoState.value
+        val mod = activeModState.value
+        val proxConc = if (juego == JuegoLotto.QUINI6) proximoQuini6State.value?.concurso else proximoLotoState.value?.concurso
+        val proxFecha = (if (juego == JuegoLotto.QUINI6) proximoQuini6State.value?.fechaIso else proximoLotoState.value?.fechaIso)
+            ?.takeIf { it.length >= 10 } ?: LocalDate.now().toString()
+        viewModelScope.launch(Dispatchers.IO) {
+            rueda.forEach { sug ->
+                val nums = sug.numeros.take(6).sorted()
+                if (nums.size == 6 && nums.toSet().size == 6) {
+                    db.jugadaDao().insert(
+                        JugadaUsuarioEntity(
+                            juego = juego.id,
+                            modalidad = mod.dbValue,
+                            concursoObjetivo = proxConc,
+                            fechaIso = proxFecha,
+                            numerosCsv = nums.joinToString(","),
+                            numeroPlus = if (juego == JuegoLotto.LOTO) sug.numeroPlusSugerido else null,
+                            costoArs = 0.0
+                        )
+                    )
+                }
+            }
+            toastState.value = "Rueda de ${rueda.size} boletas guardada en Control automático."
+        }
+    }
+
+    private fun buildRecentConcursos(
+        draws: List<SorteoLotto>,
+        juego: JuegoLotto,
+        limit: Int
+    ): List<ConcursoResumen> {
+        return draws
+            .asSequence()
+            .filter { it.juego == juego }
+            .groupBy { it.concurso }
+            .entries
+            .sortedByDescending { it.key }
+            .take(limit)
+            .map { (conc, list) ->
+                val mods = list.associateBy { it.modalidad }
+                val plus = list.firstNotNullOfOrNull { it.numeroPlus }
+                val fecha = list.maxOfOrNull { it.fechaIso } ?: ""
+                ConcursoResumen(
+                    juego = juego,
+                    concurso = conc,
+                    fechaIso = fecha,
+                    modalidades = mods,
+                    numeroPlus = plus
+                )
+            }
     }
 
     fun clearToast() {

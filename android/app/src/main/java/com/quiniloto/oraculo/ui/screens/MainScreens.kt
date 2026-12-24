@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
@@ -88,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quiniloto.oraculo.R
 import com.quiniloto.oraculo.core.analytics.BacktestEngine
+import com.quiniloto.oraculo.core.model.ConcursoResumen
 import com.quiniloto.oraculo.core.model.JuegoLotto
 import com.quiniloto.oraculo.core.model.JugadaSugerida
 import com.quiniloto.oraculo.core.model.MetodoScoring
@@ -115,12 +118,13 @@ import com.quiniloto.oraculo.ui.theme.VerifiedColor
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
-private enum class AppTab(val label: String, val icon: ImageVector) {
+private enum class AppTab(val label: String, val icon: ImageVector, val showInBar: Boolean = true) {
     INICIO("Inicio", Icons.Default.AutoAwesome),
+    ULTIMOS("Últimos", Icons.Default.History),
     ORACULO("Oráculo", Icons.Default.Explore),
     JUGADAS("Jugadas", Icons.Default.ConfirmationNumber),
     BACKTEST("Backtest", Icons.Default.BarChart),
-    METODO("Método", Icons.Default.MenuBook)
+    METODO("Método", Icons.Default.MenuBook, showInBar = false)
 }
 
 @Composable
@@ -182,7 +186,8 @@ fun QuiniLotoRootScreen(vm: QuiniLotoViewModel) {
                     TopHeaderBar(
                         state = state,
                         onSync = { vm.refreshNow() },
-                        onOpenMetodo = { activeTab = AppTab.METODO }
+                        onOpenMetodo = { activeTab = AppTab.METODO },
+                        activeMetodo = activeTab == AppTab.METODO
                     )
                 },
                 bottomBar = {
@@ -222,6 +227,11 @@ fun QuiniLotoRootScreen(vm: QuiniLotoViewModel) {
                                 onGoBacktest = { activeTab = AppTab.BACKTEST },
                                 onSavePlay = { vm.guardarJugadaSugerida(it) }
                             )
+                            AppTab.ULTIMOS -> UltimosTab(
+                                state = state,
+                                onSync = { vm.refreshNow() },
+                                onSaveManual = vm::guardarJugadaManual
+                            )
                             AppTab.ORACULO -> OraculoTab(
                                 state = state,
                                 onSelectJuego = vm::selectJuego,
@@ -230,7 +240,8 @@ fun QuiniLotoRootScreen(vm: QuiniLotoViewModel) {
                                 onUpdateWeight = vm::updateWeight,
                                 onResetWeights = vm::resetDefaultWeights,
                                 onEqualWeights = vm::applyEqualWeights,
-                                onGeneticWeights = vm::applyGeneticWeights
+                                onGeneticWeights = vm::applyGeneticWeights,
+                                onSaveWheel = vm::guardarRuedaCompleta
                             )
                             AppTab.JUGADAS -> JugadasTab(
                                 state = state,
@@ -261,7 +272,8 @@ fun QuiniLotoRootScreen(vm: QuiniLotoViewModel) {
 private fun TopHeaderBar(
     state: MainUiState,
     onSync: () -> Unit,
-    onOpenMetodo: () -> Unit
+    onOpenMetodo: () -> Unit,
+    activeMetodo: Boolean = false
 ) {
     val palette = LocalGamePalette.current
     Column(
@@ -280,7 +292,7 @@ private fun TopHeaderBar(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Oráculo v2.0",
+                    text = "Oráculo v2.1",
                     fontFamily = SpaceGroteskFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
@@ -305,7 +317,7 @@ private fun TopHeaderBar(
                 }
             }
             IconButton(onClick = onOpenMetodo) {
-                Icon(Icons.Default.Tune, contentDescription = "Metodología y ajustes", tint = Color.White.copy(alpha = 0.85f))
+                Icon(Icons.Default.Tune, contentDescription = "Metodología y ajustes", tint = if (activeMetodo) GoldBright else Color.White.copy(alpha = 0.85f))
             }
         }
         if (state.isSyncing || state.isComputing) {
@@ -336,7 +348,7 @@ private fun BottomNavBar(
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            AppTab.entries.forEach { tab ->
+            AppTab.entries.filter { it.showInBar }.forEach { tab ->
                 val selected = tab == activeTab
                 Column(
                     modifier = Modifier
@@ -702,7 +714,8 @@ private fun OraculoTab(
     onUpdateWeight: (MetodoScoring, Double) -> Unit,
     onResetWeights: () -> Unit,
     onEqualWeights: () -> Unit,
-    onGeneticWeights: () -> Unit
+    onGeneticWeights: () -> Unit,
+    onSaveWheel: (List<JugadaSugerida>) -> Unit
 ) {
     val palette = LocalGamePalette.current
     var subTab by remember { mutableIntStateOf(0) }
@@ -763,6 +776,15 @@ private fun OraculoTab(
                 0 -> {
                     item { PlaySuggestionCard(an.sugerenciaOptima, state.activeJuego, isHero = true, onSave = { onSavePlay(an.sugerenciaOptima) }) }
                     item { PlaySuggestionCard(an.sugerenciaSimple, state.activeJuego, isHero = false, onSave = { onSavePlay(an.sugerenciaSimple) }) }
+                    if (an.rueda3Boletas.size == 3) {
+                        item {
+                            Rueda3BoletasCard(
+                                boletas = an.rueda3Boletas,
+                                juego = state.activeJuego,
+                                onSaveAll = { onSaveWheel(an.rueda3Boletas) }
+                            )
+                        }
+                    }
                     items(an.multiples) { m ->
                         PlaySuggestionCard(m, state.activeJuego, isHero = false, onSave = { onSavePlay(m) })
                     }
@@ -947,7 +969,7 @@ private fun RankingNumberRow(item: NumeroScore) {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Frec: ${item.frecuenciaTotal} · Atraso: ${item.atrasoSorteos} sort. · z: ${String.format("%+.2f", item.zScore)} · Mom: ${String.format("%+.3f", item.momentumDelta)}",
+                    text = "Familias: ${item.consensoFamilias}/4 · Estab.: ${item.estabilidadVentanasPct.roundToInt()}% · Atraso: ${item.atrasoSorteos} · z: ${String.format("%+.2f", item.zScore)}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 10.sp,
                     color = palette.subtleText
@@ -1313,6 +1335,13 @@ private fun BacktestTab(
                     MetricChip("Dif.", String.format("%+.3f", bt.diferenciaVsAzar))
                     MetricChip("Máx.", "${bt.maxAciertos}/6")
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    MetricChip("IC 95% inf.", String.format("%.2f", bt.ci95Low))
+                    MetricChip("IC 95% sup.", String.format("%.2f", bt.ci95High))
+                    MetricChip("2+ ac.", String.format("%.1f%%", bt.hitRate2PlusPct))
+                    MetricChip("3+ ac.", String.format("%.1f%%", bt.hitRate3PlusPct))
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -1427,8 +1456,8 @@ private fun MetodoTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Auto-update cada 12h", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Descarga automática de nuevos sorteos en segundo plano", color = palette.subtleText, fontSize = 11.sp)
+                    Text("Auto-guardado cada 6h y al abrir", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Agranda automáticamente el historial de Quini 6 y Loto Plus en este dispositivo", color = palette.subtleText, fontSize = 11.sp)
                 }
                 Switch(
                     checked = state.config.autoUpdateEnabled,
@@ -1505,5 +1534,482 @@ private fun MetodoTab(
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+
+// =========================================================================
+// COMPONENTE v2.1.0: RUEDA DE 3 BOLETAS DISJUNTAS (18 NÚMEROS ÚNICOS)
+// =========================================================================
+
+@Composable
+private fun Rueda3BoletasCard(
+    boletas: List<JugadaSugerida>,
+    juego: JuegoLotto,
+    onSaveAll: () -> Unit
+) {
+    val palette = LocalGamePalette.current
+    GlassCard(borderColor = palette.accent.copy(alpha = 0.65f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Rueda 3 Boletas (18 números)",
+                    fontFamily = SpaceGroteskFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = GoldBright
+                )
+                Text(
+                    text = "3 jugadas disjuntas · cero repetición entre boletas",
+                    fontSize = 11.sp,
+                    color = palette.subtleText
+                )
+            }
+            Button(
+                onClick = onSaveAll,
+                colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF1A1400)),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text("Guardar 3", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        boletas.forEachIndexed { idx, b ->
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Boleta ${idx + 1} · Suma ${b.suma} · ${b.pares}P/${b.impares}I",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Consenso ${b.agreementMedioPct.roundToInt()}%",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.sp,
+                        color = palette.accent
+                    )
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    b.numeros.forEach { n ->
+                        LottoBall(numero = n, size = 36.dp, goldStyle = idx == 0)
+                    }
+                    if (juego == JuegoLotto.LOTO && b.numeroPlusSugerido != null) {
+                        LottoBall(numero = b.numeroPlusSugerido, size = 30.dp, plusStyle = true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// TAB NUEVA v2.1.0: ÚLTIMOS SORTEOS + CONTROL AUTOMÁTICO DUAL (8 TABLEROS)
+// =========================================================================
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UltimosTab(
+    state: MainUiState,
+    onSync: () -> Unit,
+    onSaveManual: (JuegoLotto, ModalidadLotto, Int?, String, List<Int>, Int?, Double) -> Unit
+) {
+    val palette = LocalGamePalette.current
+    var q6Idx by remember { mutableIntStateOf(0) }
+    var ltIdx by remember { mutableIntStateOf(0) }
+    val selectedNums = remember { mutableStateListOf<Int>() }
+    var selectedPlus by remember { mutableStateOf<Int?>(null) }
+
+    val q6Conc = state.recentQuini6.getOrNull(q6Idx.coerceIn(0, (state.recentQuini6.size - 1).coerceAtLeast(0)))
+    val ltConc = state.recentLoto.getOrNull(ltIdx.coerceIn(0, (state.recentLoto.size - 1).coerceAtLeast(0)))
+    val pickedSet = selectedNums.toSet()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Estado de auto-guardado continuo
+        GlassCard(borderColor = VerifiedColor.copy(alpha = 0.50f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Últimos Resultados & Control Dual",
+                        fontFamily = SpaceGroteskFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Auto-guardado activo: ${state.totalQuini6Draws} reg. Quini 6 · ${state.totalLotoDraws} reg. Loto Plus",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.sp,
+                        color = VerifiedColor
+                    )
+                    Text(
+                        text = "Actualiza automáticamente cada 6h y al abrir la app.",
+                        fontSize = 10.sp,
+                        color = palette.subtleText
+                    )
+                }
+                IconButton(onClick = onSync) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Buscar nuevos resultados", tint = GoldBright)
+                }
+            }
+        }
+
+        // Control Automático Dual (verifica 1 jugada contra LAS 8 MODALIDADES a la vez)
+        GlassCard(borderColor = GoldBright.copy(alpha = 0.55f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Control automático (ambas loterías)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = GoldBright
+                    )
+                    Text(
+                        text = "Elegí tus 6 números (${selectedNums.size}/6) y mirá aciertos en vivo",
+                        fontSize = 11.sp,
+                        color = palette.subtleText
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val optNums = state.analisis?.sugerenciaOptima?.numeros
+                    if (optNums != null && optNums.size == 6) {
+                        TextButton(
+                            onClick = {
+                                selectedNums.clear()
+                                selectedNums.addAll(optNums.sorted())
+                                selectedPlus = state.analisis.sugerenciaOptima.numeroPlusSugerido
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("Óptima", fontSize = 11.sp, color = GoldBright, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (selectedNums.isNotEmpty() || selectedPlus != null) {
+                        TextButton(
+                            onClick = { selectedNums.clear(); selectedPlus = null },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("Limpiar", fontSize = 11.sp, color = AlertRed)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Grilla compacta 00..45
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (n in 0..45) {
+                    val isSel = n in pickedSet
+                    Box(
+                        modifier = Modifier
+                            .size(31.dp)
+                            .clip(CircleShape)
+                            .background(if (isSel) GoldBright else Color.White.copy(alpha = 0.08f))
+                            .border(
+                                width = 1.dp,
+                                color = if (isSel) GoldLight else Color.White.copy(alpha = 0.16f),
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                if (isSel) {
+                                    selectedNums.remove(n)
+                                } else if (selectedNums.size < 6) {
+                                    selectedNums.add(n)
+                                    selectedNums.sort()
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = n.toString().padStart(2, '0'),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = if (isSel) Color(0xFF1A1400) else Color.White.copy(alpha = 0.88f)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("N° Plus opcional (solo Loto Plus 0–9):", fontSize = 10.sp, color = palette.subtleText)
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (p in 0..9) {
+                    val selP = selectedPlus == p
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selP) Color(0xFFF59E0B) else Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, if (selP) GoldLight else Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                            .clickable { selectedPlus = if (selP) null else p },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "$p",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = if (selP) Color(0xFF1A1400) else Color.White
+                        )
+                    }
+                }
+            }
+
+            // Resumen de aciertos instantáneo en los 8 tableros
+            if (selectedNums.size == 6) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val q6Best = q6Conc?.modalidades?.values?.maxOfOrNull { s -> s.numeros.count { it in pickedSet } } ?: 0
+                val ltBest = ltConc?.modalidades?.values?.maxOfOrNull { s -> s.numeros.count { it in pickedSet } } ?: 0
+                val ltHitPlus = selectedPlus != null && ltConc?.numeroPlus != null && selectedPlus == ltConc.numeroPlus
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.Black.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, GoldBright.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = GoldBright, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Mejor acierto — Quini 6: $q6Best/6 · Loto Plus: $ltBest/6${if (ltHitPlus) " + N° Plus ✓" else ""}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = GoldLight
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveManual(
+                                        JuegoLotto.QUINI6, ModalidadLotto.TRADICIONAL,
+                                        q6Conc?.concurso?.plus(1), LocalDate.now().toString(),
+                                        selectedNums.toList(), null, 0.0
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                                border = BorderStroke(1.dp, Color(0xFFFB415B)),
+                                contentPadding = PaddingValues(vertical = 4.dp)
+                            ) {
+                                Text("Guardar Q6", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveManual(
+                                        JuegoLotto.LOTO, ModalidadLotto.TRADICIONAL,
+                                        ltConc?.concurso?.plus(1), LocalDate.now().toString(),
+                                        selectedNums.toList(), selectedPlus, 0.0
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                                border = BorderStroke(1.dp, Color(0xFF60A5FA)),
+                                contentPadding = PaddingValues(vertical = 4.dp)
+                            ) {
+                                Text("Guardar Loto", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tarjeta completa de QUINI 6 (las 4 modalidades)
+        if (q6Conc != null) {
+            ConcursoCompletoCard(
+                juego = JuegoLotto.QUINI6,
+                resumen = q6Conc,
+                opciones = state.recentQuini6,
+                selectedIdx = q6Idx,
+                onSelectIdx = { q6Idx = it },
+                pickedNums = pickedSet,
+                pickedPlus = null
+            )
+        }
+
+        // Tarjeta completa de LOTO PLUS (las 4 modalidades + N° Plus)
+        if (ltConc != null) {
+            ConcursoCompletoCard(
+                juego = JuegoLotto.LOTO,
+                resumen = ltConc,
+                opciones = state.recentLoto,
+                selectedIdx = ltIdx,
+                onSelectIdx = { ltIdx = it },
+                pickedNums = pickedSet,
+                pickedPlus = selectedPlus
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun ConcursoCompletoCard(
+    juego: JuegoLotto,
+    resumen: ConcursoResumen,
+    opciones: List<ConcursoResumen>,
+    selectedIdx: Int,
+    onSelectIdx: (Int) -> Unit,
+    pickedNums: Set<Int>,
+    pickedPlus: Int?
+) {
+    val accentCol = if (juego == JuegoLotto.QUINI6) Color(0xFFFB415B) else Color(0xFF60A5FA)
+    val cardBg = if (juego == JuegoLotto.QUINI6) Color(0xCC1E0910) else Color(0xCC0A132B)
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = cardBg,
+        border = BorderStroke(1.2.dp, accentCol.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GameWordmarkLogo(juego = juego, height = 34.dp)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "Concurso #${resumen.concurso}",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = GoldBright
+                    )
+                    Text(
+                        text = formatFechaAr(resumen.fechaIso),
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                }
+            }
+
+            // Selector rápido de últimos concursos
+            if (opciones.size > 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    opciones.forEachIndexed { idx, opt ->
+                        val sel = idx == selectedIdx
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (sel) GoldBright else Color.White.copy(alpha = 0.08f),
+                            modifier = Modifier.clickable { onSelectIdx(idx) }
+                        ) {
+                            Text(
+                                text = "#${opt.concurso}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                color = if (sel) Color(0xFF1A1400) else Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // N° Plus destacado en Loto Plus
+            if (juego == JuegoLotto.LOTO && resumen.numeroPlus != null) {
+                val hitP = pickedPlus != null && pickedPlus == resumen.numeroPlus
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LottoBall(numero = resumen.numeroPlus, size = 32.dp, plusStyle = true, highlighted = hitP)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (hitP) "Número Plus oficial · ¡ACERTADO!" else "Número Plus oficial",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hitP) GoldLight else Color.White.copy(alpha = 0.85f)
+                    )
+                }
+            }
+
+            // Las 4 modalidades con resaltado dorado en aciertos
+            juego.modalidades.forEach { mod ->
+                val draw = resumen.modalidades[mod]
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = mod.label,
+                            fontFamily = SpaceGroteskFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = Color.White
+                        )
+                        if (draw != null && pickedNums.isNotEmpty()) {
+                            val hits = draw.numeros.count { it in pickedNums }
+                            Text(
+                                text = "$hits / 6 acierto${if (hits == 1) "" else "s"}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = if (hits >= 3) GoldBright else if (hits > 0) accentCol else Color.White.copy(alpha = 0.55f)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(5.dp))
+                    if (draw == null) {
+                        Text("Sin registro para esta modalidad en este concurso.", fontSize = 11.sp, color = Color.White.copy(alpha = 0.55f))
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            draw.numeros.sorted().forEach { n ->
+                                val hit = n in pickedNums
+                                LottoBall(numero = n, size = 38.dp, goldStyle = hit, highlighted = hit)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

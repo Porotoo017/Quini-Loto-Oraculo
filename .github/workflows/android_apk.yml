@@ -67,8 +67,8 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: Quini-Loto Oráculo v2.0.0 (APK Android)
+          tag_name: v2.1.0
+          name: Quini-Loto Oráculo v2.1.0 (APK Android)
           body: |
             Compilación automática verificada de **Quini-Loto Oráculo** para Android.
             - **Datos 100% reales (0% sintético)**: 6.756 registros de Quini 6 (2010–dic. 2026) y 2.846 registros de Loto Plus (2018–dic. 2026), con auto-actualización en vivo desde `sorteos-ar` (doble fuente A+B) y `observatoriodesorteos.com.ar`.
@@ -77,6 +77,11 @@ jobs:
             - **Generador de jugadas**: Simple (6), Óptima (6 balanceada) y Múltiples (7, 8, 9 y 10 números).
             - **Control de jugadas**: registro local en Room + verificación automática de aciertos, Número Plus y resumen aislado.
             - **Backtest walk-forward honesto**: demuestra convergencia al azar teórico (`6/46 = 1 en 9.366.819`, `E = 0,783`).
+            - **Novedades v2.1.0**:
+              - Logos **oficiales exactos** de Quini 6 y Loto Plus integrados en toda la app y en el ícono de inicio.
+              - Nueva pestaña **Últimos**: últimos concursos completos de Quini 6 (4 modalidades) y Loto Plus (4 modalidades + N° Plus) con **control automático dual** en vivo sobre los 8 tableros a la vez.
+              - **Auto-guardado continuo**: sincronización en segundo plano cada 6h, al abrir la app y actualización diaria automática del historial en GitHub.
+              - **Motor afinado v2.1.0**: consenso de 4 familias independientes, estabilidad multi-ventana (120/300/todo), rueda de 3 boletas disjuntas (18 números distintos) y backtest con IC 95% y tasas 2+/3+ aciertos.
             - **Rediseño v2.0.0 premium (sin verde)**: Quini 6 en obsidiana-burdeos, rojo carmesí, azul zafiro y oro champán con mascota bola '6'; Loto Plus en azul medianoche, escarlata y oro con mascota anfitrión + logos transparentes y nuevo ícono de app.
             - **Motor v2.0.0 afinado**: Markov multi-lag (t-1, t-2 y cruzado entre modalidades), MLP 7→10→1 con z-score/momentum/cosine LR, Random Forest de 100 árboles profundidad 2, Algoritmo Genético por log-loss L2, Stacking logístico ridge, índice anti-crowding (menor reparto de pozo) y backtest con Brier Score, Log-Loss y comparativa por método.
             - Descargá `Quini-Loto-Oraculo.apk`, habilitá "Instalar apps desconocidas" en Android y tocá el archivo para instalar.

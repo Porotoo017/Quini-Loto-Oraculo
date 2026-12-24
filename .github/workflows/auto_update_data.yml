@@ -1,0 +1,48 @@
+name: Auto-Update Quini 6 & Loto Plus History
+
+on:
+  schedule:
+    # Twice daily (03:15 UTC and 15:15 UTC) to capture Wed/Sat/Sun official draws promptly
+    - cron: '15 3,15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-datasets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download & validate latest official CSVs
+        run: |
+          set -e
+          curl -fsSL -A "Mozilla/5.0" "https://observatoriodesorteos.com.ar/data/quini6.csv" -o /tmp/quini6_new.csv
+          curl -fsSL -A "Mozilla/5.0" "https://observatoriodesorteos.com.ar/data/loto.csv" -o /tmp/loto_new.csv
+          python3 - <<'PY'
+          import shutil
+          for name, min_rows in [("quini6", 6000), ("loto", 2500)]:
+              new_p = f"/tmp/{name}_new.csv"
+              old_p = f"data/{name}.csv"
+              with open(new_p, "r", encoding="utf-8", errors="replace") as f:
+                  new_lines = [l for l in f if l.strip()]
+              with open(old_p, "r", encoding="utf-8", errors="replace") as f:
+                  old_lines = [l for l in f if l.strip()]
+              print(f"{name}: old={len(old_lines)} new={len(new_lines)}")
+              if len(new_lines) >= max(min_rows, len(old_lines)):
+                  shutil.copyfile(new_p, old_p)
+          PY
+
+      - name: Commit updated datasets if new draws were published
+        run: |
+          if git diff --quiet data/; then
+            echo "No new draws available."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/quini6.csv data/loto.csv
+          git commit -m "chore(data): auto-save new Quini 6 & Loto Plus draws"
+          git push origin main
