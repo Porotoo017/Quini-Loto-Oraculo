@@ -142,7 +142,7 @@ abstract class QuiniLotoDatabase : RoomDatabase() {
 /**
  * Parser CSV unificado y tolerante para Quini 6 y Loto Plus.
  * Soporta ambos formatos reales sin descartar filas silenciosamente:
- *  - Formato A (observatoriodesorteos / data/*.csv): sorteo,fecha,modalidad,numero1..6[,Numero Plus] (con o sin comillas)
+ *  - Formato A (observatoriodesorteos / data/quini6.csv y loto.csv): sorteo,fecha,modalidad,numero1..6[,Numero Plus] (con o sin comillas)
  *  - Formato B (assets heredado): fecha,concurso,modalidad,n1..6[,numero_plus,pool_size]
  */
 object LottoCsvParser {
