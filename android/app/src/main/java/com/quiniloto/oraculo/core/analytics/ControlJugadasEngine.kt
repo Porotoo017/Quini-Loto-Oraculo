@@ -17,9 +17,9 @@ object ControlJugadasEngine {
         sorteos: List<SorteoLotto>
     ): Pair<List<JugadaUsuario>, ResumenControlJugadas> {
         val byKey = sorteos.associateBy { Triple(it.juego, it.concurso, it.modalidad) }
-        val latestByGameMod = sorteos
+        val byGameModSorted = sorteos
             .groupBy { it.juego to it.modalidad }
-            .mapValues { (_, list) -> list.maxByOrNull { it.concurso } }
+            .mapValues { (_, list) -> list.sortedWith(compareBy<SorteoLotto> { it.fechaIso }.thenBy { it.concurso }) }
 
         val dist = IntArray(7)
         var verifCount = 0
@@ -33,9 +33,9 @@ object ControlJugadasEngine {
             val official: SorteoLotto? = if (j.concursoObjetivo != null) {
                 byKey[Triple(j.juego, j.concursoObjetivo, j.modalidad)]
             } else {
-                sorteos.firstOrNull {
-                    it.juego == j.juego && it.modalidad == j.modalidad && it.fechaIso == j.fechaIso
-                } ?: latestByGameMod[j.juego to j.modalidad]?.takeIf { it.fechaIso >= j.fechaIso }
+                val modList = byGameModSorted[j.juego to j.modalidad].orEmpty()
+                modList.firstOrNull { it.fechaIso == j.fechaIso }
+                    ?: modList.firstOrNull { it.fechaIso > j.fechaIso }
             }
 
             if (official == null) {

@@ -1,5 +1,7 @@
 package com.quiniloto.oraculo.core.model
 
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.abs
 
 enum class JuegoLotto(
@@ -110,7 +112,7 @@ enum class MetodoScoring(
     ),
     PATRONES(
         "patrones", "Patrones (pares/tríos)", "Pares",
-        "Afinidad por co-ocurrencia histórica de pares y tríos vinculados al último extracto oficial.",
+        "Afinidad PMI de pares y tríos cruzando las 4 modalidades del juego con el último extracto oficial.",
         0.09
     ),
     MONTE_CARLO(
@@ -150,7 +152,7 @@ enum class MetodoScoring(
     ),
     STACKING(
         "stacking", "Stacking (meta-modelo)", "Stack.",
-        "Meta-regresión logística regularizada que combina las salidas out-of-sample de los otros 11 métodos.",
+        "Meta-regresión logística ridge calibrada causalmente sobre 4 familias temporales (cero fuga in-sample).",
         0.07
     );
 }
@@ -180,7 +182,7 @@ enum class TipoJugadaSugerida(val label: String) {
     MULTIPLE_8("Múltiple (8)"),
     MULTIPLE_9("Múltiple (9)"),
     MULTIPLE_10("Múltiple (10)"),
-    OPTIMA("Óptima (6 bal.)"),
+    OPTIMA("Francotirador (6)"),
     RUEDA_1("Rueda 1/3 (6)"),
     RUEDA_2("Rueda 2/3 (6)"),
     RUEDA_3("Rueda 3/3 (6)")
@@ -209,7 +211,9 @@ data class JugadaSugerida(
     val impares: Int,
     val justificacion: String,
     val indiceNoComunPct: Double = 50.0, // >50% = menos elegida por humanos (menos reparto si sale)
-    val bajosAltos: String = "3 / 3"
+    val bajosAltos: String = "3 / 3",
+    val probCeroPct: Double = 40.98,
+    val probDosMasPct: Double = 16.87
 )
 
 data class AnalisisOraculoResult(
@@ -228,6 +232,9 @@ data class AnalisisOraculoResult(
     val pesosUsados: Map<MetodoScoring, Double>,
     val pesosGeneticosOptimizados: Map<MetodoScoring, Double>,
     val plusRanking: List<Pair<Int, Double>> = emptyList(),
+    val nucleoCaliente: List<Int> = emptyList(),
+    val crossGameRef: List<Int> = emptyList(),
+    val resumenCruces: String = "",
     val duracionMs: Long = 0
 )
 
@@ -270,7 +277,9 @@ data class BacktestResult(
     val distribucionTeoricaPct: DoubleArray, // índices 0..6 (%)
     val curvaAcumulada: List<BacktestPoint>,
     val pValorAproximado: Double,
-    val conclusionHonesta: String
+    val conclusionHonesta: String,
+    val ceroAciertosPct: Double = 40.98,
+    val cruzadosEvaluados: Boolean = false
 )
 
 /**
@@ -343,3 +352,7 @@ fun binomial(n: Int, k: Int): Long {
     }
     return res
 }
+
+private val AR_ZONE: ZoneId = ZoneId.of("America/Argentina/Buenos_Aires")
+
+fun fechaHoyAr(): String = LocalDate.now(AR_ZONE).toString()

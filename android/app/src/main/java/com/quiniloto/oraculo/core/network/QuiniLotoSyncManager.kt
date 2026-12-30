@@ -3,6 +3,7 @@ package com.quiniloto.oraculo.core.network
 import com.quiniloto.oraculo.core.model.JuegoLotto
 import com.quiniloto.oraculo.core.model.ModalidadLotto
 import com.quiniloto.oraculo.core.model.ProximoSorteoInfo
+import com.quiniloto.oraculo.data.local.LottoCsvParser
 import com.quiniloto.oraculo.data.local.QuiniLotoDatabase
 import com.quiniloto.oraculo.data.local.SorteoLottoEntity
 import kotlinx.coroutines.Dispatchers
@@ -160,57 +161,9 @@ class QuiniLotoSyncManager(private val db: QuiniLotoDatabase) {
         }.getOrElse { emptyList<SorteoLottoEntity>() to null }
     }
 
-    private fun parseObsQuini6Csv(raw: String): List<SorteoLottoEntity> {
-        val out = ArrayList<SorteoLottoEntity>()
-        raw.lineSequence().drop(1).forEach { line ->
-            val cols = line.split(",").map { it.trim().trim('"') }
-            if (cols.size < 9) return@forEach
-            val conc = cols[0].toIntOrNull() ?: return@forEach
-            val fecha = cols[1]
-            val mod = ModalidadLotto.fromRaw(cols[2]) ?: return@forEach
-            val nums = (3..8).mapNotNull { cols[it].toIntOrNull() }
-            if (nums.size != 6 || nums.toSet().size != 6 || nums.any { it !in 0..45 }) return@forEach
-            out.add(
-                SorteoLottoEntity(
-                    juego = JuegoLotto.QUINI6.id,
-                    concurso = conc,
-                    fechaIso = fecha,
-                    modalidad = mod.dbValue,
-                    numerosCsv = nums.sorted().joinToString(","),
-                    numeroPlus = null,
-                    poolSize = 46,
-                    fuente = "observatoriodesorteos"
-                )
-            )
-        }
-        return out
-    }
+    private fun parseObsQuini6Csv(raw: String): List<SorteoLottoEntity> =
+        LottoCsvParser.parseLines(raw.lineSequence(), JuegoLotto.QUINI6, fuente = "observatoriodesorteos")
 
-    private fun parseObsLotoCsv(raw: String): List<SorteoLottoEntity> {
-        val out = ArrayList<SorteoLottoEntity>()
-        raw.lineSequence().drop(1).forEach { line ->
-            val cols = line.split(",").map { it.trim().trim('"') }
-            if (cols.size < 9) return@forEach
-            val conc = cols[0].toIntOrNull() ?: return@forEach
-            val fecha = cols[1]
-            val mod = ModalidadLotto.fromRaw(cols[2]) ?: return@forEach
-            val pool = if (conc >= 3511) 46 else 42
-            val nums = (3..8).mapNotNull { cols[it].toIntOrNull() }
-            if (nums.size != 6 || nums.toSet().size != 6 || nums.any { it !in 0 until pool }) return@forEach
-            val numPlus = if (cols.size >= 10) cols[9].toIntOrNull()?.takeIf { it in 0..9 } else null
-            out.add(
-                SorteoLottoEntity(
-                    juego = JuegoLotto.LOTO.id,
-                    concurso = conc,
-                    fechaIso = fecha,
-                    modalidad = mod.dbValue,
-                    numerosCsv = nums.sorted().joinToString(","),
-                    numeroPlus = numPlus,
-                    poolSize = pool,
-                    fuente = "observatoriodesorteos"
-                )
-            )
-        }
-        return out
-    }
+    private fun parseObsLotoCsv(raw: String): List<SorteoLottoEntity> =
+        LottoCsvParser.parseLines(raw.lineSequence(), JuegoLotto.LOTO, fuente = "observatoriodesorteos")
 }

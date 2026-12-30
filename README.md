@@ -6,8 +6,8 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Room + WorkManager) de an
 https://github.com/Porotoo017/Quini-Loto-Oraculo/releases/download/v1.0.0/Quini-Loto-Oraculo.apk
 
 ## Datos 100% Reales (0% sintético)
-- **Quini 6**: `data/quini6.csv` — **6.756 registros · 1.689 concursos (1748–3436)**, `2010-07-11` al `2026-12-20` (`observatoriodesorteos.com.ar/data/quini6.csv`, respaldo `gustavopaine/quini6_lab`).
-- **Loto Plus**: `data/loto.csv` — **2.846 registros · 804 concursos (3142–3945)**, `2018-11-18` al `2026-12-19` (`observatoriodesorteos.com.ar/data/loto.csv`).
+- **Quini 6**: `data/quini6.csv` — **6.764 registros · 1.691 concursos (1748–3438)**, `2010-07-11` al `2026-12-27` (`observatoriodesorteos.com.ar/data/quini6.csv`, respaldo `gustavopaine/quini6_lab`).
+- **Loto Plus**: `data/loto.csv` — **2.854 registros · 806 concursos (3142–3947)**, `2018-11-18` al `2026-12-26` (`observatoriodesorteos.com.ar/data/loto.csv`).
 - **Auto-actualización en vivo**: `nfgalindez-aiko.github.io/sorteos-ar/data/quini6/latest.json` y `.../data/lotoplus/latest.json` (validación doble fuente A+B + fecha y pozo del próximo sorteo) vía `WorkManager` cada 12 horas.
 
 ### Hallazgo oficial de reglamento (Loto Plus)

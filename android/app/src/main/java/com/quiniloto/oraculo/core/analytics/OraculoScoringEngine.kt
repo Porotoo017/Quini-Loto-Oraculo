@@ -18,7 +18,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Motor estadístico v2.0.0 de 12 métodos con calibración temporal estricta + ensemble configurable.
+ * Motor estadístico v2.2.0 Francotirador de 12 métodos con cruces multi-modalidad, cruce Q6↔Loto causal y stacking sin fuga.
  * Mejoras v2:
  * - Markov multi-lag (t-1 + t-2) con señal cruzada entre las 4 modalidades del mismo juego.
  * - Red Neuronal MLP (7->10->1) con estandarización z-score, momentum, cosine LR decay y L2.
@@ -62,7 +62,8 @@ object OraculoScoringEngine {
         modalidad: ModalidadLotto,
         weightsInput: Map<MetodoScoring, Double>,
         soloEraActualLoto: Boolean = true,
-        monteCarloSamples: Int = 100_000
+        monteCarloSamples: Int = 100_000,
+        crossGameDraws: List<SorteoLotto> = emptyList()
     ): AnalisisOraculoResult {
         val t0 = System.currentTimeMillis()
         val poolSize = 46
@@ -102,20 +103,26 @@ object OraculoScoringEngine {
         val freqMod = IntArray(poolSize)
         val freqGlobal = IntArray(poolSize)
         val ewmaMod = DoubleArray(poolSize)
+        val ewmaFast = DoubleArray(poolSize)
         val lastIdx = IntArray(poolSize) { -1 }
         val gapsList = Array(poolSize) { ArrayList<Int>() }
         val prevSeen = IntArray(poolSize) { -1 }
 
-        val decay = exp(-0.015) // decaimiento exponencial suave (~67 sorteos vida media)
+        val decay = exp(-0.015) // decaimiento lento (~67 sorteos)
+        val decayFast = exp(-0.048) // decaimiento corto (~21 sorteos)
         for (d in filteredAll) {
             for (v in d.numeros) freqGlobal[v]++
         }
 
         for (t in 0 until nMod) {
-            for (v in 0 until poolSize) ewmaMod[v] *= decay
+            for (v in 0 until poolSize) {
+                ewmaMod[v] *= decay
+                ewmaFast[v] *= decayFast
+            }
             for (v in workingDraws[t].numeros) {
                 freqMod[v]++
                 ewmaMod[v] += 1.0
+                ewmaFast[v] += 1.0
                 lastIdx[v] = t
                 if (prevSeen[v] >= 0) gapsList[v].add(t - prevSeen[v])
                 prevSeen[v] = t
@@ -129,11 +136,12 @@ object OraculoScoringEngine {
 
         // --- Método 1: Frecuencia histórica (Bayes-Laplace + EWMA suave) ---
         val ewmaSum = ewmaMod.sum().coerceAtLeast(1.0)
+        val ewmaFastSum = ewmaFast.sum().coerceAtLeast(1.0)
         val m1Raw = DoubleArray(poolSize) { v ->
             val pMod = (freqMod[v] + 2.0) / (nMod * 6.0 + 2.0 * poolSize)
             val pGlb = (freqGlobal[v] + 2.0) / (max(1, nAll) * 6.0 + 2.0 * poolSize)
-            val pEwma = ewmaMod[v] / ewmaSum
-            0.48 * pMod + 0.30 * pGlb + 0.22 * pEwma
+            val pEwma = 0.62 * (ewmaMod[v] / ewmaSum) + 0.38 * (ewmaFast[v] / ewmaFastSum)
+            0.42 * pMod + 0.36 * pGlb + 0.22 * pEwma
         }
         val m1 = normalizeMinMax(m1Raw)
 
@@ -200,8 +208,9 @@ object OraculoScoringEngine {
         }
         val m3 = normalizeMinMax(m3Raw)
 
-        // --- Método 4: Patrones (lift PMI de pares y afinidad con último sorteo) ---
+        // --- Método 4: Patrones v2.2 (lift PMI de pares y tríos cruzando las 4 modalidades del juego) ---
         val pairCount = Array(poolSize) { IntArray(poolSize) }
+        val pairGlobal = Array(poolSize) { IntArray(poolSize) }
         for (d in workingDraws) {
             val ns = d.numeros
             for (i in 0 until 6) {
@@ -211,27 +220,49 @@ object OraculoScoringEngine {
                 }
             }
         }
+        val triadHit = IntArray(poolSize)
+        val lastNumsSet = lastDraw.numeros.toSet()
+        for (d in filteredAll) {
+            val ns = d.numeros
+            var overlapLast = 0
+            for (i in 0 until 6) {
+                if (ns[i] in lastNumsSet) overlapLast++
+                for (j in i + 1 until 6) {
+                    pairGlobal[ns[i]][ns[j]]++
+                    pairGlobal[ns[j]][ns[i]]++
+                }
+            }
+            if (overlapLast >= 2) {
+                for (nv in ns) triadHit[nv]++
+            }
+        }
+        val nGlbDen = max(1, nAll)
         val m4Raw = DoubleArray(poolSize) { v ->
             var lastLift = 0.0
             val pV = (freqMod[v] + 1.0) / (nMod + 2.0)
+            val pVG = (freqGlobal[v] + 1.0) / (nGlbDen + 2.0)
             for (a in lastDraw.numeros) {
                 if (a == v) continue
                 val pA = (freqMod[a] + 1.0) / (nMod + 2.0)
                 val pAV = (pairCount[a][v] + 0.5) / (nMod + 1.0)
-                lastLift += ln(pAV / max(1e-6, pA * pV * 0.85))
+                val liftMod = ln(pAV / max(1e-6, pA * pV * 0.85))
+                val pAG = (pairGlobal[a][v] + 0.8) / (nGlbDen + 1.6)
+                val pA0 = (freqGlobal[a] + 1.0) / (nGlbDen + 2.0)
+                val liftGlb = ln(pAG / max(1e-6, pA0 * pVG * 0.85))
+                lastLift += 0.45 * liftMod + 0.55 * liftGlb
             }
-            // Afinidad global de los 4 mejores pares históricos
             val topPairs = IntArray(4)
             for (b in 0 until poolSize) {
                 if (b == v) continue
-                val c = pairCount[v][b]
+                val c = pairGlobal[v][b]
                 if (c > topPairs[0]) { topPairs[3] = topPairs[2]; topPairs[2] = topPairs[1]; topPairs[1] = topPairs[0]; topPairs[0] = c }
                 else if (c > topPairs[1]) { topPairs[3] = topPairs[2]; topPairs[2] = topPairs[1]; topPairs[1] = c }
                 else if (c > topPairs[2]) { topPairs[3] = topPairs[2]; topPairs[2] = c }
                 else if (c > topPairs[3]) { topPairs[3] = c }
             }
-            val topAvg = topPairs.average() / max(1.0, nMod * 0.05)
-            0.55 * sigmoid(lastLift / 3.0) + 0.45 * sigmoid(topAvg - 0.5)
+            val topAvg = topPairs.average() / max(1.0, nGlbDen * 0.05)
+            val triadScore = sigmoid((triadHit[v].toDouble() / max(1.0, nGlbDen * 0.02)) - 0.5)
+            0.42 * sigmoid(lastLift / 3.0) + 0.36 * sigmoid(topAvg - 0.5) + 0.22 * triadScore
         }
         val m4 = normalizeMinMax(m4Raw)
 
@@ -362,13 +393,19 @@ object OraculoScoringEngine {
             s
         })
 
-        // --- Método 12: Stacking por regresión logística L2 sobre pasos temporales recientes ---
+        // --- Método 12: Stacking causal (cero fuga in-sample) sobre las 4 familias independientes ---
         val all11 = arrayOf(m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11)
-        val metaWeights = fitLogisticStackingWeights(workingDraws, all11, poolSize)
+        val metaFamW = fitCausalFamilyStackingWeights(workingDraws, poolSize)
+        val famStat = DoubleArray(poolSize) { (m1[it] + m5[it] + m6[it]) / 3.0 }
+        val famTemp = DoubleArray(poolSize) { (m2[it] + m7[it] + m8[it]) / 3.0 }
+        val famRel = DoubleArray(poolSize) { (m3[it] + m4[it]) / 2.0 }
+        val famMl = DoubleArray(poolSize) { (m9[it] + m10[it] + m11[it]) / 3.0 }
         val m12 = normalizeMinMax(DoubleArray(poolSize) { v ->
-            var z = 0.0
-            for (k in 0 until 11) z += metaWeights[k] * (all11[k][v] - 0.5)
-            sigmoid(z * 2.5)
+            val z = metaFamW[0] * (famStat[v] - 0.5) +
+                metaFamW[1] * (famTemp[v] - 0.5) +
+                metaFamW[2] * (famRel[v] - 0.5) +
+                metaFamW[3] * (famMl[v] - 0.5)
+            sigmoid(z * 2.4)
         })
 
         val methodArrays: Map<MetodoScoring, DoubleArray> = mapOf(
@@ -422,6 +459,26 @@ object OraculoScoringEngine {
             (100.0 - spread * 95.0).coerceIn(15.0, 99.0)
         }
 
+        // Cruce causal entre juegos (Quini 6 ↔ Loto Plus): último sorteo previo del otro juego
+        val otherDrawsValid = crossGameDraws.filter { d ->
+            d.juego != juego &&
+                d.fechaIso <= lastDraw.fechaIso &&
+                d.numeros.size == 6 &&
+                d.numeros.all { it in 0 until poolSize }
+        }
+        val otherLatestDate = otherDrawsValid.maxOfOrNull { it.fechaIso }
+        val otherLatestDraws = if (otherLatestDate != null) otherDrawsValid.filter { it.fechaIso == otherLatestDate } else emptyList()
+        val crossGameFreq = IntArray(poolSize)
+        for (od in otherLatestDraws) for (nv in od.numeros) crossGameFreq[nv]++
+        val crossGameRef = if (otherLatestDraws.isNotEmpty()) {
+            (0 until poolSize)
+                .filter { crossGameFreq[it] >= 1 }
+                .sortedWith(compareByDescending<Int> { crossGameFreq[it] }.thenByDescending { m1[it] })
+                .take(6)
+                .sorted()
+        } else emptyList()
+        val crossGameSet = crossGameRef.toSet()
+
         val normWeights = normalizeWeights(weightsInput)
         val ranking = (0 until poolSize).map { v ->
             var ensemble = 0.0
@@ -435,10 +492,11 @@ object OraculoScoringEngine {
                 (if (v in famTempTop) 1 else 0) +
                 (if (v in famRelTop) 1 else 0) +
                 (if (v in famMlTop) 1 else 0)
-            // Ajuste conservador de estabilidad multi-ventana y consenso independiente (sin sobreajuste)
-            val stabilityFactor = ((stabilityPctArr[v] - 50.0) / 100.0) * 0.035
-            val consensusBoost = (famCount / 4.0 - 0.5) * 0.04
-            val refinedScore = (ensemble + stabilityFactor + consensusBoost).coerceIn(0.0, 1.0)
+            // Ajuste conservador de estabilidad multi-ventana, consenso de 4 familias y cruce inter-juego (sin sobreajuste)
+            val stabilityFactor = ((stabilityPctArr[v] - 50.0) / 100.0) * 0.032
+            val consensusBoost = (famCount / 4.0 - 0.5) * 0.038
+            val crossBoost = if (v in crossGameSet) 0.012 else 0.0
+            val refinedScore = (ensemble + stabilityFactor + consensusBoost + crossBoost).coerceIn(0.0, 1.0)
             NumeroScore(
                 numero = v,
                 scoreEnsemble = refinedScore,
@@ -459,19 +517,24 @@ object OraculoScoringEngine {
         )
 
         val plusRanking = if (juego == JuegoLotto.LOTO) {
+            // Deduplicar por concurso para no ponderar dos veces el mismo Número Plus
+            val plusByConc = LinkedHashMap<Int, Int>()
+            for (d in filteredAll) {
+                val pv = d.numeroPlus
+                if (pv != null && pv in 0..9) plusByConc[d.concurso] = pv
+            }
+            val plusSeq = plusByConc.entries.sortedBy { it.key }.map { it.value }
             val pCnt = IntArray(10)
             val pLast = IntArray(10) { -1 }
-            var pTot = 0
-            for (idx in filteredAll.indices) {
-                val pv = filteredAll[idx].numeroPlus
-                if (pv != null && pv in 0..9) {
-                    pCnt[pv]++; pLast[pv] = idx; pTot++
-                }
+            val pTot = plusSeq.size
+            for (idx in plusSeq.indices) {
+                val pv = plusSeq[idx]
+                pCnt[pv]++; pLast[pv] = idx
             }
             (0..9).map { p ->
-                val pF = if (pTot > 0) (pCnt[p].toDouble() + 1.0) / (pTot + 10.0) else 0.1
-                val gap = if (pLast[p] >= 0) (filteredAll.size - 1 - pLast[p]) / 10.0 else 1.0
-                p to (0.65 * pF + 0.35 * (1.0 - exp(-gap * 0.6)))
+                val pF = if (pTot > 0) (pCnt[p].toDouble() + 2.0) / (pTot + 20.0) else 0.1
+                val gap = if (pLast[p] >= 0) (pTot - 1 - pLast[p]) / 10.0 else 1.0
+                p to (0.68 * pF + 0.32 * (1.0 - exp(-gap * 0.6)))
             }.sortedByDescending { it.second }
         } else emptyList()
 
@@ -486,7 +549,7 @@ object OraculoScoringEngine {
         val optimalNums = selectOptimalAntiCrowding6(ranking, poolSize)
         val optimalPlay = buildJugada(
             TipoJugadaSugerida.OPTIMA, optimalNums, suggestedPlus, ranking,
-            "Combinación balanceada del Top 15 (par/impar, bajos/altos, decenas y menor solapamiento humano para reducir reparto si sale)."
+            "Selección Francotirador del Top 16: máximo consenso de 4 familias + estabilidad + balance estructural (par/impar, bajos/altos, decenas) + anti-crowding."
         )
 
         val multiples = listOf(
@@ -527,6 +590,24 @@ object OraculoScoringEngine {
             pesosUsados = normWeights,
             pesosGeneticosOptimizados = normalizeWeights(genWeightsMap),
             plusRanking = plusRanking,
+            nucleoCaliente = ranking
+                .sortedWith(
+                    compareByDescending<NumeroScore> { it.consensoFamilias }
+                        .thenByDescending { it.estabilidadVentanasPct }
+                        .thenByDescending { it.scoreEnsemble }
+                )
+                .take(4)
+                .map { it.numero }
+                .sorted(),
+            crossGameRef = crossGameRef,
+            resumenCruces = buildString {
+                append("4 modalidades (${nAll} reg.)")
+                if (otherLatestDate != null && crossGameRef.isNotEmpty()) {
+                    val otherName = if (juego == JuegoLotto.QUINI6) "Loto Plus" else "Quini 6"
+                    append(" · Cruce $otherName (${otherLatestDate.take(10)}): ")
+                    append(crossGameRef.joinToString("-") { it.toString().padStart(2, '0') })
+                }
+            },
             duracionMs = System.currentTimeMillis() - t0
         )
     }
@@ -827,35 +908,76 @@ object OraculoScoringEngine {
         return pop.maxByOrNull { fitness(it) } ?: DoubleArray(10) { 0.1 }
     }
 
-    private fun fitLogisticStackingWeights(
+    /**
+     * Stacking causal (cero fuga in-sample): evalúa las 4 familias independientes
+     * estrictamente sobre los sorteos previos (t-1 -> t) con regularización ridge L2.
+     */
+    private fun fitCausalFamilyStackingWeights(
         draws: List<SorteoLotto>,
-        all11: Array<DoubleArray>,
         poolSize: Int
     ): DoubleArray {
-        val recent = draws.takeLast(min(12, draws.size))
-        val w = DoubleArray(11) { 1.0 / 11.0 }
-        val lr = 0.025
-        val ridge = 0.25
-        // Ajuste ridge-logistic suave hacia el promedio para máxima calibración y cero sobreajuste
-        for (ep in 0 until 6) {
-            for (d in recent) {
-                val targetSet = BooleanArray(poolSize)
-                for (n in d.numeros) targetSet[n] = true
-                for (v in 0 until poolSize) {
-                    var z = 0.0
-                    for (k in 0 until 11) z += w[k] * (all11[k][v] - 0.5)
-                    val pred = sigmoid(z * 2.0)
-                    val y = if (targetSet[v]) 1.0 else 0.0
-                    val err = pred - y
-                    for (k in 0 until 11) {
-                        val grad = err * (all11[k][v] - 0.5) + ridge * (w[k] - 1.0 / 11.0)
-                        w[k] = (w[k] - lr * grad).coerceIn(0.02, 0.22)
-                    }
+        val n = draws.size
+        if (n < 50) return DoubleArray(4) { 0.25 }
+        val start = max(25, n - 45)
+        val freq = IntArray(poolSize)
+        val ewma = DoubleArray(poolSize)
+        val last = IntArray(poolSize) { -1 }
+        val shortCnt = IntArray(poolSize)
+        val pairPrev = Array(poolSize) { IntArray(poolSize) }
+        val gapAvg = poolSize / 6.0
+        val decay = exp(-0.015)
+
+        for (t in 0 until start) {
+            for (v in 0 until poolSize) ewma[v] *= decay
+            for (v in draws[t].numeros) {
+                freq[v]++; ewma[v] += 1.0; last[v] = t
+                if (t >= start - 25) shortCnt[v]++
+            }
+            if (t > 0) for (a in draws[t - 1].numeros) for (b in draws[t].numeros) pairPrev[a][b]++
+        }
+
+        val w = DoubleArray(4) { 0.25 }
+        val lr = 0.02
+        val ridge = 0.35
+        val pBase = 6.0 / poolSize
+
+        for (t in start until n) {
+            val prevNums = draws[t - 1].numeros
+            val actualSet = BooleanArray(poolSize)
+            for (nv in draws[t].numeros) actualSet[nv] = true
+            val ewSum = ewma.sum().coerceAtLeast(1.0)
+
+            for (v in 0 until poolSize) {
+                val f0 = ((freq[v] + 2.0) / (t * 6.0 + 2.0 * poolSize)) * 6.0 // estadística
+                val gap = if (last[v] >= 0) (t - 1 - last[v]) / gapAvg else 1.2
+                val mom = (shortCnt[v] / 25.0) - (freq[v] / max(1.0, t.toDouble()))
+                val f1 = 0.55 * (1.0 - exp(-gap * 0.85)) + 0.45 * sigmoid(mom * 9.0) // temporal
+                var mk = 0.0
+                for (a in prevNums) mk += pairPrev[a][v]
+                val f2 = (mk / max(1.0, t * 0.45)).coerceIn(0.0, 1.0) // relacional
+                val f3 = ((ewma[v] / ewSum) * 6.0).coerceIn(0.0, 1.0) // recencia exponencial
+
+                val x = doubleArrayOf(f0 - 0.5, f1 - 0.5, f2 - 0.5, f3 - 0.5)
+                var z = 0.0
+                for (k in 0 until 4) z += w[k] * x[k]
+                val pHat = (pBase + z * 0.04).coerceIn(0.02, 0.40)
+                val y = if (actualSet[v]) 1.0 else 0.0
+                val err = pHat - y
+                for (k in 0 until 4) {
+                    val grad = err * x[k] + ridge * (w[k] - 0.25)
+                    w[k] = (w[k] - lr * grad).coerceIn(0.10, 0.42)
                 }
             }
+
+            for (v in 0 until poolSize) ewma[v] *= decay
+            for (v in draws[t].numeros) {
+                freq[v]++; ewma[v] += 1.0; last[v] = t; shortCnt[v]++
+            }
+            if (t >= 25) for (v in draws[t - 25].numeros) shortCnt[v]--
+            for (a in prevNums) for (b in draws[t].numeros) pairPrev[a][b]++
         }
         val tot = w.sum().coerceAtLeast(1e-6)
-        return DoubleArray(11) { w[it] / tot }
+        return DoubleArray(4) { w[it] / tot }
     }
 
     /**
@@ -878,9 +1000,10 @@ object OraculoScoringEngine {
     }
 
     private fun selectOptimalAntiCrowding6(ranking: List<NumeroScore>, poolSize: Int): List<Int> {
-        val pool = ranking.take(min(15, ranking.size))
+        val pool = ranking.take(min(16, ranking.size))
         if (pool.size <= 6) return pool.map { it.numero }.sorted()
-        val targetSum = (poolSize - 1) * 3.0 // 135 para 00..45
+        val targetSum = (poolSize - 1) * 3.0 // 135 para 00..45, 123 para 00..41
+        val halfPool = (poolSize - 1) / 2
 
         var bestCombo = pool.take(6).map { it.numero }
         var bestObj = Double.NEGATIVE_INFINITY
@@ -893,20 +1016,23 @@ object OraculoScoringEngine {
                         for (e in d + 1 until n - 1) {
                             for (f in e + 1 until n) {
                                 val cList = listOf(pool[a], pool[b], pool[c], pool[d], pool[e], pool[f])
-                                val nums = cList.map { it.numero }
+                                val nums = cList.map { it.numero }.sorted()
                                 val scoreSum = cList.sumOf { it.scoreEnsemble } / 6.0
+                                val consSum = cList.sumOf { it.consensoFamilias } / 24.0
+                                val stabSum = cList.sumOf { it.estabilidadVentanasPct } / 600.0
                                 val sumVal = nums.sum()
                                 val evens = nums.count { it % 2 == 0 }
-                                val lows = nums.count { it <= 22 }
+                                val lows = nums.count { it <= halfPool }
                                 val decades = nums.map { it / 10 }.toSet().size
                                 val consec = (0 until 5).count { nums[it + 1] - nums[it] == 1 }
-                                val parityBonus = if (evens in 2..4) 0.05 else -0.04
-                                val lhBonus = if (lows in 2..4) 0.04 else -0.03
-                                val decBonus = (decades - 2).coerceAtLeast(0) * 0.018
-                                val consecPen = if (consec > 1) -0.04 * (consec - 1) else 0.0
-                                val sumPen = abs(sumVal - targetSum) / 240.0
-                                val acBonus = (antiCrowdingScore(nums) - 50.0) / 500.0
-                                val obj = scoreSum + parityBonus + lhBonus + decBonus + consecPen + acBonus - sumPen
+                                val parityBonus = if (evens in 2..4) 0.055 else -0.045
+                                val lhBonus = if (lows in 2..4) 0.045 else -0.035
+                                val decBonus = (decades - 2).coerceAtLeast(0) * 0.020
+                                val consecPen = if (consec > 1) -0.045 * (consec - 1) else 0.0
+                                val sumPen = abs(sumVal - targetSum) / 230.0
+                                val acBonus = (antiCrowdingScore(nums) - 50.0) / 480.0
+                                val obj = scoreSum + 0.06 * consSum + 0.04 * stabSum +
+                                    parityBonus + lhBonus + decBonus + consecPen + acBonus - sumPen
                                 if (obj > bestObj) {
                                     bestObj = obj
                                     bestCombo = nums
@@ -931,21 +1057,30 @@ object OraculoScoringEngine {
         val byNum = ranking.associateBy { it.numero }
         val avgScore = sorted.map { byNum[it]?.scoreEnsemble ?: 0.5 }.average()
         val avgAgr = sorted.map { byNum[it]?.confianzaAgreementPct ?: 0.0 }.average()
+        val poolRef = if (ranking.size > 42) 46 else 42
+        val halfPool = (poolRef - 1) / 2
         val evens = sorted.count { it % 2 == 0 }
-        val lows = sorted.count { it <= 22 }
+        val lows = sorted.count { it <= halfPool }
+        val kPick = sorted.size
+        val denomH = binomial(poolRef, 6).toDouble().coerceAtLeast(1.0)
+        val p0 = (binomial(poolRef - kPick, 6).toDouble() / denomH) * 100.0
+        val p1 = (binomial(kPick, 1).toDouble() * binomial(poolRef - kPick, 5).toDouble() / denomH) * 100.0
+        val p2Plus = (100.0 - p0 - p1).coerceIn(0.0, 100.0)
         return JugadaSugerida(
             tipo = tipo,
             numeros = sorted,
             numeroPlusSugerido = plusNum,
             scoreMedio = avgScore,
             agreementMedioPct = avgAgr,
-            combinaciones6 = binomial(sorted.size, 6).toInt(),
+            combinaciones6 = binomial(kPick, 6).toInt(),
             suma = sorted.sum(),
             pares = evens,
-            impares = sorted.size - evens,
+            impares = kPick - evens,
             justificacion = justificacion,
             indiceNoComunPct = antiCrowdingScore(sorted),
-            bajosAltos = "$lows / ${sorted.size - lows}"
+            bajosAltos = "$lows / ${kPick - lows}",
+            probCeroPct = p0.coerceIn(0.0, 100.0),
+            probDosMasPct = p2Plus
         )
     }
 

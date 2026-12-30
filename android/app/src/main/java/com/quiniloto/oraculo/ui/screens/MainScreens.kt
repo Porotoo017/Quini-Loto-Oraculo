@@ -96,6 +96,7 @@ import com.quiniloto.oraculo.core.model.JugadaSugerida
 import com.quiniloto.oraculo.core.model.MetodoScoring
 import com.quiniloto.oraculo.core.model.ModalidadLotto
 import com.quiniloto.oraculo.core.model.NumeroScore
+import com.quiniloto.oraculo.core.model.fechaHoyAr
 import com.quiniloto.oraculo.core.model.formatArs
 import com.quiniloto.oraculo.core.model.formatFechaAr
 import com.quiniloto.oraculo.core.model.formatPozoCorto
@@ -115,7 +116,6 @@ import com.quiniloto.oraculo.ui.theme.LocalGamePalette
 import com.quiniloto.oraculo.ui.theme.QuiniLotoTheme
 import com.quiniloto.oraculo.ui.theme.SpaceGroteskFamily
 import com.quiniloto.oraculo.ui.theme.VerifiedColor
-import java.time.LocalDate
 import kotlin.math.roundToInt
 
 private enum class AppTab(val label: String, val icon: ImageVector, val showInBar: Boolean = true) {
@@ -292,7 +292,7 @@ private fun TopHeaderBar(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Oráculo v2.1",
+                    text = "Oráculo v2.2",
                     fontFamily = SpaceGroteskFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
@@ -774,6 +774,51 @@ private fun OraculoTab(
         } else {
             when (subTab) {
                 0 -> {
+                    item {
+                        GlassCard(borderColor = palette.accent.copy(alpha = 0.5f)) {
+                            Text(
+                                text = "Modo Francotirador · Cruces reales",
+                                fontFamily = SpaceGroteskFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = GoldBright
+                            )
+                            if (an.resumenCruces.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = an.resumenCruces,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 10.sp,
+                                    color = palette.subtleText
+                                )
+                            }
+                            if (an.nucleoCaliente.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Núcleo 4F:",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    an.nucleoCaliente.forEach { n ->
+                                        LottoBall(numero = n, size = 30.dp, goldStyle = true)
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Matemática honesta (6/46): 1 boleta simple da 0 aciertos ~41% de las veces (E = 0,783). La Rueda 3×6 (18 distintos) baja el cero total a ~4%.",
+                                fontSize = 11.sp,
+                                color = palette.subtleText
+                            )
+                        }
+                    }
                     item { PlaySuggestionCard(an.sugerenciaOptima, state.activeJuego, isHero = true, onSave = { onSavePlay(an.sugerenciaOptima) }) }
                     item { PlaySuggestionCard(an.sugerenciaSimple, state.activeJuego, isHero = false, onSave = { onSavePlay(an.sugerenciaSimple) }) }
                     if (an.rueda3Boletas.size == 3) {
@@ -887,7 +932,7 @@ private fun PlaySuggestionCard(
                     color = if (isHero) GoldBright else Color.White
                 )
                 Text(
-                    text = "${sug.combinaciones6} comb. · Agr. ${sug.agreementMedioPct.roundToInt()}% · No común ${sug.indiceNoComunPct.roundToInt()}% · Score ${String.format("%.3f", sug.scoreMedio)}",
+                    text = "${sug.combinaciones6} comb. · Agr. ${sug.agreementMedioPct.roundToInt()}% · No común ${sug.indiceNoComunPct.roundToInt()}% · 0 ac. ${String.format("%.1f%%", sug.probCeroPct)}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 10.sp,
                     color = palette.subtleText
@@ -1154,7 +1199,7 @@ private fun AddJugadaDialog(
     var plusPicked by remember { mutableStateOf<Int?>(null) }
     var concText by remember { mutableStateOf("") }
     var costText by remember { mutableStateOf("") }
-    var fechaText by remember { mutableStateOf(LocalDate.now().toString()) }
+    var fechaText by remember { mutableStateOf(fechaHoyAr()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1337,8 +1382,8 @@ private fun BacktestTab(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    MetricChip("IC 95% inf.", String.format("%.2f", bt.ci95Low))
-                    MetricChip("IC 95% sup.", String.format("%.2f", bt.ci95High))
+                    MetricChip("IC 95%", "${String.format("%.2f", bt.ci95Low)}–${String.format("%.2f", bt.ci95High)}")
+                    MetricChip("0 ac.", String.format("%.1f%%", bt.ceroAciertosPct))
                     MetricChip("2+ ac.", String.format("%.1f%%", bt.hitRate2PlusPct))
                     MetricChip("3+ ac.", String.format("%.1f%%", bt.hitRate3PlusPct))
                 }
@@ -1499,9 +1544,9 @@ private fun MetodoTab(
         GlassCard {
             Text("Fuentes Reales Verificadas (0% sintético)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GoldBright)
             Spacer(modifier = Modifier.height(6.dp))
-            Text("• Quini 6 (6.756 reg., conc. 1748–3436): observatoriodesorteos.com.ar/data/quini6.csv + respaldo gustavopaine/quini6_lab + live sorteos-ar/data/quini6/latest.json.", fontSize = 12.sp, color = palette.subtleText)
+            Text("• Quini 6 (6.764 reg., conc. 1748–3438): observatoriodesorteos.com.ar/data/quini6.csv + respaldo gustavopaine/quini6_lab + live sorteos-ar/data/quini6/latest.json.", fontSize = 12.sp, color = palette.subtleText)
             Spacer(modifier = Modifier.height(4.dp))
-            Text("• Loto Plus (2.846 reg., conc. 3142–3945): observatoriodesorteos.com.ar/data/loto.csv + live sorteos-ar/data/lotoplus/latest.json (doble fuente A+B).", fontSize = 12.sp, color = palette.subtleText)
+            Text("• Loto Plus (2.854 reg., conc. 3142–3947): observatoriodesorteos.com.ar/data/loto.csv + live sorteos-ar/data/lotoplus/latest.json (doble fuente A+B).", fontSize = 12.sp, color = palette.subtleText)
             Spacer(modifier = Modifier.height(4.dp))
             Text("• Cambio de reglamento detectado: desde el sorteo 3511 (22/10/2022), Loto Plus cambió su pool de 00–41 a 00–45, agregó Match y Número Plus (0–9).", fontSize = 12.sp, color = Color.White)
         }
@@ -1539,7 +1584,7 @@ private fun MetodoTab(
 
 
 // =========================================================================
-// COMPONENTE v2.1.0: RUEDA DE 3 BOLETAS DISJUNTAS (18 NÚMEROS ÚNICOS)
+// COMPONENTE v2.2.0: RUEDA DE 3 BOLETAS DISJUNTAS (18 NÚMEROS ÚNICOS)
 // =========================================================================
 
 @Composable
@@ -1564,7 +1609,7 @@ private fun Rueda3BoletasCard(
                     color = GoldBright
                 )
                 Text(
-                    text = "3 jugadas disjuntas · cero repetición entre boletas",
+                    text = "3 boletas disjuntas · 96% ≥1 ac. · solo 4% cero total",
                     fontSize = 11.sp,
                     color = palette.subtleText
                 )
@@ -1618,7 +1663,7 @@ private fun Rueda3BoletasCard(
 }
 
 // =========================================================================
-// TAB NUEVA v2.1.0: ÚLTIMOS SORTEOS + CONTROL AUTOMÁTICO DUAL (8 TABLEROS)
+// TAB v2.2.0: ÚLTIMOS SORTEOS + CONTROL AUTOMÁTICO DUAL (8 TABLEROS)
 // =========================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1825,7 +1870,7 @@ private fun UltimosTab(
                                 onClick = {
                                     onSaveManual(
                                         JuegoLotto.QUINI6, ModalidadLotto.TRADICIONAL,
-                                        q6Conc?.concurso?.plus(1), LocalDate.now().toString(),
+                                        q6Conc?.concurso?.plus(1), fechaHoyAr(),
                                         selectedNums.toList(), null, 0.0
                                     )
                                 },
@@ -1839,7 +1884,7 @@ private fun UltimosTab(
                                 onClick = {
                                     onSaveManual(
                                         JuegoLotto.LOTO, ModalidadLotto.TRADICIONAL,
-                                        ltConc?.concurso?.plus(1), LocalDate.now().toString(),
+                                        ltConc?.concurso?.plus(1), fechaHoyAr(),
                                         selectedNums.toList(), selectedPlus, 0.0
                                     )
                                 },

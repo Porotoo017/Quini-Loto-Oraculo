@@ -9,6 +9,7 @@ import com.quiniloto.oraculo.core.model.MetodoScoring
 import com.quiniloto.oraculo.core.model.ModalidadLotto
 import com.quiniloto.oraculo.core.model.SorteoLotto
 import com.quiniloto.oraculo.core.model.binomial
+import com.quiniloto.oraculo.data.local.LottoCsvParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -110,5 +111,71 @@ class OraculoEngineTests {
         assertTrue(evals[0].acertoPlus)
         assertEquals(4, summary.mejorAcierto)
         assertTrue(summary.premioTotalArs > 0.0)
+    }
+
+    @Test
+    fun csvParserSupportsBothQuotedDataAndLegacyAssetFormats() {
+        val quotedQuini = sequenceOf(
+            "sorteo,fecha,modalidad,numero1,numero2,numero3,numero4,numero5,numero6",
+            "\"3438\",\"2026-12-27\",\"Tradicional\",\"2\",\"20\",\"24\",\"28\",\"32\",\"39\"",
+            "\"3438\",\"2026-12-27\",\"La Segunda\",\"1\",\"9\",\"17\",\"31\",\"32\",\"37\""
+        )
+        val qParsed = LottoCsvParser.parseLines(quotedQuini, JuegoLotto.QUINI6)
+        assertEquals(2, qParsed.size)
+        assertEquals(3438, qParsed[0].concurso)
+        assertEquals("2026-12-27", qParsed[0].fechaIso)
+        assertEquals("2,20,24,28,32,39", qParsed[0].numerosCsv)
+
+        val legacyQuini = sequenceOf(
+            "fecha,concurso,modalidad,n1,n2,n3,n4,n5,n6",
+            "2010-07-11,1748,La Segunda,00,05,09,19,20,42"
+        )
+        val qLegacy = LottoCsvParser.parseLines(legacyQuini, JuegoLotto.QUINI6)
+        assertEquals(1, qLegacy.size)
+        assertEquals(1748, qLegacy[0].concurso)
+        assertEquals("0,5,9,19,20,42", qLegacy[0].numerosCsv)
+
+        val quotedLoto = sequenceOf(
+            "sorteo,fecha,modalidad,numero1,numero2,numero3,numero4,numero5,numero6,Numero Plus",
+            "\"3947\",\"2026-12-26\",\"Tradicional\",\"14\",\"19\",\"25\",\"33\",\"37\",\"40\",\"4\"",
+            "\"3510\",\"2022-10-19\",\"Tradicional\",\"0\",\"5\",\"10\",\"20\",\"30\",\"41\",\"\""
+        )
+        val lParsed = LottoCsvParser.parseLines(quotedLoto, JuegoLotto.LOTO)
+        assertEquals(2, lParsed.size)
+        assertEquals(46, lParsed[0].poolSize)
+        assertEquals(4, lParsed[0].numeroPlus)
+        assertEquals(42, lParsed[1].poolSize)
+        assertEquals(null, lParsed[1].numeroPlus)
+    }
+
+    @Test
+    fun crossGameAndSniperCoreProduceCalibratedOutputs() {
+        val qDraws = makeSyntheticDraws(160, JuegoLotto.QUINI6)
+        val lDraws = makeSyntheticDraws(160, JuegoLotto.LOTO)
+        val res = OraculoScoringEngine.analyze(
+            allDrawsForGame = qDraws,
+            juego = JuegoLotto.QUINI6,
+            modalidad = ModalidadLotto.TRADICIONAL,
+            weightsInput = MetodoScoring.entries.associateWith { it.defaultWeight },
+            monteCarloSamples = 10_000,
+            crossGameDraws = lDraws
+        )
+        assertEquals(4, res.nucleoCaliente.size)
+        assertEquals(4, res.nucleoCaliente.distinct().size)
+        assertTrue(res.resumenCruces.contains("4 modalidades"))
+        assertTrue(res.sugerenciaOptima.probCeroPct in 35.0..48.0)
+
+        val bt = BacktestEngine.runWalkForward(
+            allDrawsForGame = qDraws,
+            juego = JuegoLotto.QUINI6,
+            modalidad = ModalidadLotto.TRADICIONAL,
+            weights = MetodoScoring.entries.associateWith { it.defaultWeight },
+            evalCount = 80,
+            crossGameDraws = lDraws
+        )
+        assertTrue(bt.cruzadosEvaluados)
+        assertTrue(bt.ceroAciertosPct in 0.0..100.0)
+        assertTrue(kotlin.math.abs(bt.brierObservado - bt.brierTeorico) < 0.005)
+        assertTrue(bt.comparativaMetodos.any { it.nombre.contains("Cruce") })
     }
 }

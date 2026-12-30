@@ -67,16 +67,23 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.0
-          name: Quini-Loto Oráculo v2.1.0 (APK Android)
+          tag_name: v2.2.0
+          name: Quini-Loto Oráculo v2.2.0 (APK Android)
           body: |
             Compilación automática verificada de **Quini-Loto Oráculo** para Android.
-            - **Datos 100% reales (0% sintético)**: 6.756 registros de Quini 6 (2010–dic. 2026) y 2.846 registros de Loto Plus (2018–dic. 2026), con auto-actualización en vivo desde `sorteos-ar` (doble fuente A+B) y `observatoriodesorteos.com.ar`.
+            - **Datos 100% reales (0% sintético)**: 6.764 registros de Quini 6 (2010–27/12/2026) y 2.854 registros de Loto Plus (2018–26/12/2026), con auto-actualización en vivo desde `sorteos-ar` (doble fuente A+B) y `observatoriodesorteos.com.ar`.
             - **Reglamento Loto Plus verificado**: detecta el cambio del sorteo **#3511 (22/10/2022)** de `00–41` a `00–45`, con `Match`, `Desquite`, `Sale o Sale` y `Número Plus (0–9)`.
             - **Motor real de 12 métodos + ensemble configurable**: Frecuencia, Recencia, Markov, Patrones (pares/tríos), Monte Carlo 100k, Dispersión (z-score), Momentum, Entropía, MLP temporal, Random Forest (100 árboles), Algoritmo Genético y Stacking.
             - **Generador de jugadas**: Simple (6), Óptima (6 balanceada) y Múltiples (7, 8, 9 y 10 números).
             - **Control de jugadas**: registro local en Room + verificación automática de aciertos, Número Plus y resumen aislado.
             - **Backtest walk-forward honesto**: demuestra convergencia al azar teórico (`6/46 = 1 en 9.366.819`, `E = 0,783`).
+            - **Novedades v2.2.0 (Modo Francotirador + Auditoría profunda)**:
+              - **Corrección crítica de importación CSV**: nuevo `LottoCsvParser` unificado que soporta tanto el formato con comillas de `observatoriodesorteos`/`data/*.csv` (`sorteo,fecha,modalidad,...`) como el formato heredado de assets (`fecha,concurso,...`). Antes, el copiado de `data/*.csv` a `assets/` descartaba el 100% de las filas al iniciar en frío.
+              - **Stacking causal real (cero fuga in-sample)**: el método Stacking ahora evalúa 4 familias independientes exclusivamente sobre sorteos pasados (`t-1 → t`) con regularización ridge L2.
+              - **Mayores cruces reales**: Patrones (pares/tríos PMI) y frecuencia ahora cruzan las **4 modalidades** del mismo juego (4× más datos), EWMA multi-escala (lento + corto), Número Plus deduplicado por concurso y cruce causal `Quini 6 ↔ Loto Plus`.
+              - **Modo Francotirador (6) + Núcleo 4F**: busca entre el Top 16 combinando consenso de 4 familias, estabilidad multi-ventana, balance estructural real (con lista ordenada para detectar consecutivos) y anti-crowding.
+              - **Backtest calibrado honesto**: shrinkage calibrado (Brier/Log-Loss alineados con la teoría hipergeométrica), métrica explícita de **0 aciertos** (~41% en 1 boleta simple vs ~4% en Rueda 3×6 de 18 números) y comparativa de cruces.
+              - **Correcciones adicionales**: `ControlJugadasEngine` empareja al sorteo más cercano `>= fecha` (sin saltar al último), errores de red ya no se ocultan en silencio y fechas en zona horaria Argentina (`America/Argentina/Buenos_Aires`).
             - **Novedades v2.1.0**:
               - Logos **oficiales exactos** de Quini 6 y Loto Plus integrados en toda la app y en el ícono de inicio.
               - Nueva pestaña **Últimos**: últimos concursos completos de Quini 6 (4 modalidades) y Loto Plus (4 modalidades + N° Plus) con **control automático dual** en vivo sobre los 8 tableros a la vez.

@@ -1,15 +1,15 @@
 {
-  "generated_at": "2026-12-23",
+  "generated_at": "2026-12-30",
   "synthetic_data_used": false,
   "quini6": {
-    "rows": 6756,
+    "rows": 6764,
     "concursos_range": [
       1748,
-      3436
+      3438
     ],
     "date_range": [
       "2010-07-11",
-      "2026-12-20"
+      "2026-12-27"
     ],
     "pool": "00-45 (46 numeros)",
     "primary_source": "https://observatoriodesorteos.com.ar/data/quini6.csv",
@@ -27,14 +27,14 @@
     ]
   },
   "loto_plus": {
-    "rows": 2846,
+    "rows": 2854,
     "concursos_range": [
       3142,
-      3945
+      3947
     ],
     "date_range": [
       "2018-11-18",
-      "2026-12-19"
+      "2026-12-26"
     ],
     "rule_change": "Desde concurso 3511 (2022-10-22) pool cambio de 00-41 (42) a 00-45 (46), se agrego Match y Numero Plus (0-9)",
     "primary_source": "https://observatoriodesorteos.com.ar/data/loto.csv",

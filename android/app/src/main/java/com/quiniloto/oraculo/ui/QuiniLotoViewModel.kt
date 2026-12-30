@@ -18,6 +18,7 @@ import com.quiniloto.oraculo.core.model.ModalidadLotto
 import com.quiniloto.oraculo.core.model.ProximoSorteoInfo
 import com.quiniloto.oraculo.core.model.ResumenControlJugadas
 import com.quiniloto.oraculo.core.model.SorteoLotto
+import com.quiniloto.oraculo.core.model.fechaHoyAr
 import com.quiniloto.oraculo.core.network.QuiniLotoSyncManager
 import com.quiniloto.oraculo.data.local.AppPrefsStore
 import com.quiniloto.oraculo.data.local.AssetsBootstrap
@@ -36,7 +37,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 data class MainUiState(
     val activeJuego: JuegoLotto = JuegoLotto.QUINI6,
@@ -167,7 +167,8 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
                             juego = juego,
                             modalidad = mod,
                             weightsInput = cfg.weights,
-                            soloEraActualLoto = cfg.soloEraActualLoto
+                            soloEraActualLoto = cfg.soloEraActualLoto,
+                            crossGameDraws = draws.filter { it.juego != juego }
                         )
                     }.getOrNull()
                 }
@@ -185,7 +186,8 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
                             modalidad = mod,
                             weights = cfg.weights,
                             evalCount = cfg.backtestWindow,
-                            soloEraActualLoto = cfg.soloEraActualLoto
+                            soloEraActualLoto = cfg.soloEraActualLoto,
+                            crossGameDraws = draws.filter { it.juego != juego }
                         )
                     }.getOrNull()
                 }
@@ -221,7 +223,8 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
         lastSyncEpochMs = System.currentTimeMillis()
         viewModelScope.launch {
             isSyncing.value = true
-            val out = runCatching { syncManager.syncAll() }.getOrNull()
+            val res = runCatching { syncManager.syncAll() }
+            val out = res.getOrNull()
             if (out != null) {
                 syncMessage.value = out.mensaje
                 prefs.saveLastSyncText(out.mensaje)
@@ -230,6 +233,10 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
                 if (!silent || out.mensaje.contains("+") || out.mensaje.contains("nuevo", ignoreCase = true)) {
                     toastState.value = out.mensaje
                 }
+            } else {
+                val errMsg = "Sin conexión o error al sincronizar · Usando base local guardada."
+                syncMessage.value = errMsg
+                if (!silent) toastState.value = errMsg
             }
             isSyncing.value = false
         }
@@ -295,7 +302,7 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
         val mod = activeModState.value
         val proxConc = if (juego == JuegoLotto.QUINI6) proximoQuini6State.value?.concurso else proximoLotoState.value?.concurso
         val proxFecha = (if (juego == JuegoLotto.QUINI6) proximoQuini6State.value?.fechaIso else proximoLotoState.value?.fechaIso)
-            ?.takeIf { it.length >= 10 } ?: LocalDate.now().toString()
+            ?.takeIf { it.length >= 10 } ?: fechaHoyAr()
 
         val nums6 = sug.numeros.take(6).sorted()
         guardarJugadaManual(
@@ -350,7 +357,7 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
         val mod = activeModState.value
         val proxConc = if (juego == JuegoLotto.QUINI6) proximoQuini6State.value?.concurso else proximoLotoState.value?.concurso
         val proxFecha = (if (juego == JuegoLotto.QUINI6) proximoQuini6State.value?.fechaIso else proximoLotoState.value?.fechaIso)
-            ?.takeIf { it.length >= 10 } ?: LocalDate.now().toString()
+            ?.takeIf { it.length >= 10 } ?: fechaHoyAr()
         viewModelScope.launch(Dispatchers.IO) {
             rueda.forEach { sug ->
                 val nums = sug.numeros.take(6).sorted()
