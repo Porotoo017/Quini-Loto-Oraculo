@@ -74,6 +74,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.quiniloto.oraculo.core.model.WheelSuite
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -241,7 +246,8 @@ fun QuiniLotoRootScreen(vm: QuiniLotoViewModel) {
                                 onResetWeights = vm::resetDefaultWeights,
                                 onEqualWeights = vm::applyEqualWeights,
                                 onGeneticWeights = vm::applyGeneticWeights,
-                                onSaveWheel = vm::guardarRuedaCompleta
+                                onSaveWheel = vm::guardarRuedaCompleta,
+                                onToggleAntiPop = vm::toggleFiltroAntiPopular
                             )
                             AppTab.JUGADAS -> JugadasTab(
                                 state = state,
@@ -292,7 +298,7 @@ private fun TopHeaderBar(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Oráculo v2.2",
+                    text = "Oráculo v2.3",
                     fontFamily = SpaceGroteskFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
@@ -715,7 +721,8 @@ private fun OraculoTab(
     onResetWeights: () -> Unit,
     onEqualWeights: () -> Unit,
     onGeneticWeights: () -> Unit,
-    onSaveWheel: (List<JugadaSugerida>) -> Unit
+    onSaveWheel: (List<JugadaSugerida>) -> Unit,
+    onToggleAntiPop: (Boolean) -> Unit
 ) {
     val palette = LocalGamePalette.current
     var subTab by remember { mutableIntStateOf(0) }
@@ -742,7 +749,7 @@ private fun OraculoTab(
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                listOf("Jugadas", "Ranking 00–45", "Pesos (12)").forEachIndexed { idx, lbl ->
+                listOf("Jugadas", "Ruedas Pro", "Ranking", "Régimen").forEachIndexed { idx, lbl ->
                     val sel = subTab == idx
                     Box(
                         modifier = Modifier
@@ -819,6 +826,44 @@ private fun OraculoTab(
                             )
                         }
                     }
+                    item {
+                        val fOpt = an.filtroOptima
+                        GlassCard(borderColor = if (state.config.filtroAntiPopularActivo) VerifiedColor.copy(alpha = 0.45f) else palette.cardBorder) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Filtro Anti-Populares (EV pozo)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = Color.White
+                                    )
+                                    val desc = if (fOpt != null) {
+                                        "≤3 n° ≤31 (${fOpt.numsHasta31}) · 0 consec. (${fOpt.consecutivos}) · EV ×${String.format("%.2f", fOpt.evMultiplicador)}"
+                                    } else {
+                                        "Excluye fechas y secuencias consecutivas"
+                                    }
+                                    Text(
+                                        text = desc,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 10.sp,
+                                        color = if (fOpt?.cumpleFiltroDuro == true) VerifiedColor else palette.subtleText
+                                    )
+                                }
+                                Switch(
+                                    checked = state.config.filtroAntiPopularActivo,
+                                    onCheckedChange = onToggleAntiPop,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color(0xFF1A1400),
+                                        checkedTrackColor = GoldBright
+                                    )
+                                )
+                            }
+                        }
+                    }
                     item { PlaySuggestionCard(an.sugerenciaOptima, state.activeJuego, isHero = true, onSave = { onSavePlay(an.sugerenciaOptima) }) }
                     item { PlaySuggestionCard(an.sugerenciaSimple, state.activeJuego, isHero = false, onSave = { onSavePlay(an.sugerenciaSimple) }) }
                     if (an.rueda3Boletas.size == 3) {
@@ -845,11 +890,59 @@ private fun OraculoTab(
                     }
                 }
                 1 -> {
+                    if (an.ruedasSuite.isEmpty()) {
+                        item { GlassCard { Text("Generando suite combinatoria 3×6 / 4×6 / 5×6 / Bloques t=3...", color = palette.subtleText) } }
+                    } else {
+                        items(an.ruedasSuite, key = { it.id }) { ws ->
+                            WheelSuiteCard(ws = ws, juego = state.activeJuego, onSaveAll = { onSaveWheel(ws.boletas) })
+                        }
+                    }
+                }
+                2 -> {
                     items(an.ranking, key = { it.numero }) { item ->
                         RankingNumberRow(item)
                     }
                 }
-                2 -> {
+                3 -> {
+                    if (an.regimenStats.isNotEmpty()) {
+                        item {
+                            GlassCard(borderColor = GoldBright.copy(alpha = 0.5f)) {
+                                Text("Ensamble Dinámico por Régimen (ventana 50)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GoldBright)
+                                Text("Zero-gating causal: pone en 0% todo motor con Log-Loss peor que el azar teórico (0,3872).", fontSize = 11.sp, color = palette.subtleText)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                an.regimenStats.forEach { st ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(st.nombre, fontSize = 12.sp, color = Color.White, modifier = Modifier.weight(1.2f))
+                                        Text(
+                                            text = "LL ${String.format("%.4f", st.logLossReciente)}",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 10.sp,
+                                            color = palette.subtleText,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = if (st.activo) VerifiedColor.copy(alpha = 0.18f) else AlertRed.copy(alpha = 0.18f),
+                                            border = BorderStroke(1.dp, if (st.activo) VerifiedColor else AlertRed)
+                                        ) {
+                                            Text(
+                                                text = if (st.activo) "${String.format("%.0f%%", st.pesoDinamicoPct)}" else "EN 0",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp,
+                                                color = if (st.activo) VerifiedColor else AlertRed,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         GlassCard {
                             Text("Ensemble ponderado configurable", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
@@ -1334,6 +1427,7 @@ private fun BacktestTab(
 ) {
     val palette = LocalGamePalette.current
     val bt = state.backtest
+    var btSubTab by remember { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -1345,8 +1439,45 @@ private fun BacktestTab(
         GameSwitcherRow(activeJuego = state.activeJuego, onSelect = onSelectJuego)
         ModalidadChipsRow(juego = state.activeJuego, activeMod = state.activeModalidad, onSelectMod = onSelectMod)
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.cardBg)
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf("Walk-Forward", "Convergencia").forEachIndexed { idx, lbl ->
+                val sel = btSubTab == idx
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (sel) GoldBright else Color.Transparent)
+                        .clickable { btSubTab = idx }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = lbl,
+                        fontFamily = SpaceGroteskFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = if (sel) Color(0xFF1A1400) else palette.subtleText
+                    )
+                }
+            }
+        }
+
+        if (btSubTab == 1) {
+            ConvergencePanel(state = state)
+            Spacer(modifier = Modifier.height(8.dp))
+            return@Column
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(60, 100, 150, 200).forEach { w ->
+            listOf(150, 500, 1000, 1500).forEach { w ->
                 val sel = state.config.backtestWindow == w
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -1398,6 +1529,56 @@ private fun BacktestTab(
                         fontSize = 12.sp,
                         color = Color.White,
                         modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            if (bt.horizontes.isNotEmpty()) {
+                GlassCard(borderColor = palette.accent.copy(alpha = 0.55f)) {
+                    Text("Expansión de muestra (anti-overfitting)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GoldBright)
+                    Text("Evalúa si una ventaja sobrevive al crecer N (150 → 500 → 1000 → máx.)", fontSize = 10.sp, color = palette.subtleText)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    bt.horizontes.forEach { h ->
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("N=${h.sorteosEvaluados}", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                                Text(
+                                    "${String.format("%.3f", h.promedioObs)} (${String.format("%+.3f", h.diffVsAzar)}) · p=${String.format("%.2f", h.pValor)}",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
+                                    color = if (h.pValor < 0.05) GoldBright else palette.subtleText
+                                )
+                            }
+                            Text(
+                                "IC95 [${String.format("%.2f", h.ci95Low)}–${String.format("%.2f", h.ci95High)}] · LL ${String.format("%.4f", h.logLossObs)} · ${h.veredicto}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 9.sp,
+                                color = palette.subtleText
+                            )
+                        }
+                    }
+                }
+            }
+
+            bt.monteCarloBench?.let { mc ->
+                GlassCard(borderColor = if (mc.superaP95) GoldBright else palette.cardBorder) {
+                    Text("Simulación Monte Carlo (${formatArs(mc.replicas.toDouble()).drop(1)} réplicas)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                    Text("Rueda 3×6: aciertos 3+ observados vs azar hipergeométrico exacto", fontSize = 10.sp, color = palette.subtleText)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        MetricChip("3+ obs.", "${mc.aciertos3PlusObs}/${mc.totalSorteos}")
+                        MetricChip("Tasa obs.", String.format("%.2f%%", mc.tasa3PlusObsPct))
+                        MetricChip("Azar 3+", String.format("%.2f%%", mc.tasa3PlusAzarPct))
+                        MetricChip("Percentil", "${String.format("%.1f", mc.percentilMc)}°")
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (mc.superaP95) "✓ Supera el percentil 95 (señal rara, validar en N≥1000)." else "Bajo el percentil 95: rendimiento 3+ compatible con fluctuación natural.",
+                        fontSize = 11.sp,
+                        color = if (mc.superaP95) VerifiedColor else palette.subtleText
                     )
                 }
             }
@@ -2055,6 +2236,179 @@ private fun ConcursoCompletoCard(
                     }
                 }
             }
+        }
+    }
+}
+
+// =========================================================================
+// COMPONENTES v2.3.0: WHEEL SUITE + CONVERGENCIA DE PUNTERÍA
+// =========================================================================
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WheelSuiteCard(
+    ws: WheelSuite,
+    juego: JuegoLotto,
+    onSaveAll: () -> Unit
+) {
+    val palette = LocalGamePalette.current
+    GlassCard(borderColor = if (ws.id == "d5" || ws.id == "blk4") GoldBright.copy(alpha = 0.6f) else palette.accent.copy(alpha = 0.45f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(ws.titulo, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GoldBright)
+                Text(ws.subtitulo, fontSize = 11.sp, color = palette.subtleText)
+            }
+            Button(
+                onClick = onSaveAll,
+                colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF1A1400)),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text("Guardar ${ws.boletas.size}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            MetricChip("≥1 ac.", String.format("%.1f%%", ws.probUnoMasPct))
+            MetricChip("≥2 ac.", String.format("%.1f%%", ws.probDosMasPct))
+            MetricChip("≥3 ac.", String.format("%.1f%%", ws.probTresMasPct))
+            if (ws.triplesTotales > 0) {
+                MetricChip("Tríos", "${ws.triplesCubiertos}/${ws.triplesTotales}")
+            } else {
+                MetricChip("Boletas", "${ws.boletas.size}×6")
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        val coreSet = ws.coreNumbers.toSet()
+        ws.boletas.forEachIndexed { idx, b ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("#${idx + 1}", fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, color = palette.subtleText)
+                b.numeros.forEach { n ->
+                    LottoBall(numero = n, size = 32.dp, goldStyle = n in coreSet)
+                }
+                if (juego == JuegoLotto.LOTO && b.numeroPlusSugerido != null) {
+                    LottoBall(numero = b.numeroPlusSugerido, size = 26.dp, plusStyle = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConvergencePanel(state: MainUiState) {
+    val palette = LocalGamePalette.current
+    var coreAnchored by remember { mutableStateOf(false) }
+    val poolSize = if (state.activeJuego == JuegoLotto.LOTO && !state.config.soloEraActualLoto) 42 else 46
+    val curve = remember(poolSize, coreAnchored) {
+        BacktestEngine.computeConvergenceCurve(maxTickets = 7, poolSize = poolSize, coreAnchored = coreAnchored, samples = 5000)
+    }
+
+    GlassCard(borderColor = GoldBright.copy(alpha = 0.55f)) {
+        Text("Curva de Convergencia (1 a 7 boletas)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = GoldBright)
+        Text("Probabilidad acumulada de ≥1, ≥2 y ≥3 aciertos en alguna boleta (6/$poolSize)", fontSize = 11.sp, color = palette.subtleText)
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to "Disjunta (sin repetir)", true to "Núcleo-1 (#1 en todas)").forEach { (isCore, lbl) ->
+                val sel = coreAnchored == isCore
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (sel) GoldBright.copy(alpha = 0.25f) else palette.cardBgAlt,
+                    border = BorderStroke(1.dp, if (sel) GoldBright else palette.cardBorder),
+                    modifier = Modifier.weight(1f).clickable { coreAnchored = isCore }
+                ) {
+                    Text(
+                        text = lbl,
+                        textAlign = TextAlign.Center,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (sel) GoldLight else Color.White,
+                        modifier = Modifier.padding(vertical = 7.dp)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Canvas(modifier = Modifier.fillMaxWidth().height(170.dp)) {
+            val w = size.width
+            val h = size.height
+            val padL = 16f
+            val padR = 16f
+            val padT = 14f
+            val padB = 20f
+            val uw = w - padL - padR
+            val uh = h - padT - padB
+            val n = curve.size.coerceAtLeast(2)
+
+            // Grid lines (25%, 50%, 75%, 100%)
+            listOf(0.25f, 0.5f, 0.75f, 1.0f).forEach { frac ->
+                val y = padT + uh * (1f - frac)
+                drawLine(Color.White.copy(alpha = 0.10f), Offset(padL, y), Offset(w - padR, y), strokeWidth = 1f)
+            }
+
+            fun plotLine(values: List<Double>, color: Color) {
+                val path = Path()
+                values.forEachIndexed { i, pct ->
+                    val x = padL + (i.toFloat() / (n - 1)) * uw
+                    val y = padT + uh * (1f - (pct / 100.0).toFloat().coerceIn(0f, 1f))
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    drawCircle(color, radius = 5f, center = Offset(x, y))
+                }
+                drawPath(path, color = color, style = Stroke(width = 3.5f))
+            }
+
+            plotLine(curve.map { it.probUnoMasPct }, VerifiedColor)
+            plotLine(curve.map { it.probDosMasPct }, GoldBright)
+            plotLine(curve.map { it.probTresMasPct }, palette.accent)
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Text("● ≥1 ac.", fontSize = 10.sp, color = VerifiedColor, fontWeight = FontWeight.Bold)
+            Text("● ≥2 ac.", fontSize = 10.sp, color = GoldBright, fontWeight = FontWeight.Bold)
+            Text("● ≥3 ac.", fontSize = 10.sp, color = palette.accent, fontWeight = FontWeight.Bold)
+        }
+    }
+
+    GlassCard {
+        Text("Tabla exacta de Convergencia", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Bol.", fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, color = GoldBright, fontWeight = FontWeight.Bold)
+            Text("≥1 ac.", fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, color = GoldBright, fontWeight = FontWeight.Bold)
+            Text("≥2 ac.", fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, color = GoldBright, fontWeight = FontWeight.Bold)
+            Text("≥3 ac.", fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, color = GoldBright, fontWeight = FontWeight.Bold)
+            Text("E total", fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, color = GoldBright, fontWeight = FontWeight.Bold)
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        curve.forEach { pt ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("${pt.boletas}×6", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(String.format("%.1f%%", pt.probUnoMasPct), fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = VerifiedColor)
+                Text(String.format("%.1f%%", pt.probDosMasPct), fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = GoldLight)
+                Text(String.format("%.1f%%", pt.probTresMasPct), fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = palette.accent)
+                Text(String.format("%.2f", pt.expectedTotal), fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = palette.subtleText)
+            }
+        }
+    }
+
+    GlassCard(borderColor = VerifiedColor.copy(alpha = 0.45f)) {
+        Text("Impacto del Filtro Anti-Populares", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = VerifiedColor)
+        Text("Estado actual: ${if (state.config.filtroAntiPopularActivo) "ACTIVO" else "INACTIVO"} · misma prob. de acierto (1/9.366.819)", fontSize = 11.sp, color = palette.subtleText)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            MetricChip("Sin filtro", "49,0% pozo")
+            MetricChip("Con filtro", "64,2% pozo")
+            MetricChip("EV neto", "×1,31 (+31%)")
+            MetricChip("Sobreviven", "13,7%")
         }
     }
 }

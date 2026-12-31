@@ -235,6 +235,9 @@ data class AnalisisOraculoResult(
     val nucleoCaliente: List<Int> = emptyList(),
     val crossGameRef: List<Int> = emptyList(),
     val resumenCruces: String = "",
+    val regimenStats: List<RegimeEngineStat> = emptyList(),
+    val ruedasSuite: List<WheelSuite> = emptyList(),
+    val filtroOptima: AntiPopularFilterResult? = null,
     val duracionMs: Long = 0
 )
 
@@ -279,7 +282,9 @@ data class BacktestResult(
     val pValorAproximado: Double,
     val conclusionHonesta: String,
     val ceroAciertosPct: Double = 40.98,
-    val cruzadosEvaluados: Boolean = false
+    val cruzadosEvaluados: Boolean = false,
+    val horizontes: List<BacktestHorizonStat> = emptyList(),
+    val monteCarloBench: MonteCarloBenchmark? = null
 )
 
 /**
@@ -314,10 +319,90 @@ data class ResumenControlJugadas(
     val distribucionAciertos: IntArray
 )
 
+/**
+ * Estado del Ensamble Dinámico por Régimen (v2.3.0): Log-Loss y gating causal.
+ */
+data class RegimeEngineStat(
+    val nombre: String,
+    val logLossReciente: Double,
+    val pesoDinamicoPct: Double,
+    val activo: Boolean
+)
+
+/**
+ * Suite de Ruedas Combinatorias y Diseño de Bloques (3×6, 4×6, 5×6, Núcleo-k, t=3).
+ */
+data class WheelSuite(
+    val id: String,
+    val titulo: String,
+    val subtitulo: String,
+    val boletas: List<JugadaSugerida>,
+    val coreNumbers: List<Int> = emptyList(),
+    val probUnoMasPct: Double = 0.0,
+    val probDosMasPct: Double = 0.0,
+    val probTresMasPct: Double = 0.0,
+    val triplesCubiertos: Int = 0,
+    val triplesTotales: Int = 0
+)
+
+/**
+ * Auditoría del filtro duro Anti-Populares y su multiplicador de Valor Esperado (pozo compartido).
+ */
+data class AntiPopularFilterResult(
+    val cumpleFiltroDuro: Boolean,
+    val numsHasta31: Int,
+    val consecutivos: Int,
+    val multiplosDe5: Int,
+    val fraccionPozoSinFiltroPct: Double,
+    val fraccionPozoConFiltroPct: Double,
+    val evMultiplicador: Double
+)
+
+/**
+ * Tramo de Walk-Forward expandido (150 / 500 / 1000 / 2000) con veredicto anti-overfitting.
+ */
+data class BacktestHorizonStat(
+    val ventanaSolicitada: Int,
+    val sorteosEvaluados: Int,
+    val promedioObs: Double,
+    val diffVsAzar: Double,
+    val ci95Low: Double,
+    val ci95High: Double,
+    val pValor: Double,
+    val brierObs: Double,
+    val logLossObs: Double,
+    val veredicto: String
+)
+
+/**
+ * Simulación Monte Carlo (10.000 réplicas) sobre rendimiento real 3+ aciertos.
+ */
+data class MonteCarloBenchmark(
+    val replicas: Int,
+    val aciertos3PlusObs: Int,
+    val totalSorteos: Int,
+    val tasa3PlusObsPct: Double,
+    val tasa3PlusAzarPct: Double,
+    val percentilMc: Double,
+    val superaP95: Boolean
+)
+
+/**
+ * Punto de curva de Convergencia según cantidad de boletas (N = 1..10).
+ */
+data class ConvergencePoint(
+    val boletas: Int,
+    val probUnoMasPct: Double,
+    val probDosMasPct: Double,
+    val probTresMasPct: Double,
+    val expectedTotal: Double
+)
+
 data class AppConfig(
     val autoUpdateEnabled: Boolean = true,
     val soloEraActualLoto: Boolean = true,
-    val backtestWindow: Int = 100,
+    val backtestWindow: Int = 150,
+    val filtroAntiPopularActivo: Boolean = true,
     val weights: Map<MetodoScoring, Double> = MetodoScoring.entries.associateWith { it.defaultWeight }
 )
 

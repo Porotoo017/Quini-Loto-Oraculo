@@ -67,8 +67,8 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0
-          name: Quini-Loto Oráculo v2.2.0 (APK Android)
+          tag_name: v2.3.0
+          name: Quini-Loto Oráculo v2.3.0 (APK Android)
           body: |
             Compilación automática verificada de **Quini-Loto Oráculo** para Android.
             - **Datos 100% reales (0% sintético)**: 6.764 registros de Quini 6 (2010–27/12/2026) y 2.854 registros de Loto Plus (2018–26/12/2026), con auto-actualización en vivo desde `sorteos-ar` (doble fuente A+B) y `observatoriodesorteos.com.ar`.
@@ -77,6 +77,14 @@ jobs:
             - **Generador de jugadas**: Simple (6), Óptima (6 balanceada) y Múltiples (7, 8, 9 y 10 números).
             - **Control de jugadas**: registro local en Room + verificación automática de aciertos, Número Plus y resumen aislado.
             - **Backtest walk-forward honesto**: demuestra convergencia al azar teórico (`6/46 = 1 en 9.366.819`, `E = 0,783`).
+            - **Novedades v2.3.0 (Quantitative Research + Optimización Combinatoria)**:
+              - **Ensamble Dinámico por Régimen (ventana 50)**: pondera por Log-Loss causal y pone en `0%` los motores peor que el azar teórico (`0,3872`). Pestaña **Régimen** en Oráculo con estado `ACTIVO / EN 0`.
+              - **Stacking Purgado L2**: validación temporal con `purgeGap = 5` sorteos para eliminar fuga por autocorrelación.
+              - **Expansión de muestra (150 / 500 / 1000 / 1500+)**: Backtest ampliado hasta 2.000 sorteos con tabla de horizontes y veredicto automático anti-overfitting.
+              - **Ruedas Pro (`3×6`, `4×6`, `5×6`, `Núcleo-1`, `Bloques t=3`)**: suite combinatoria con probabilidades exactas `≥1 / ≥2 / ≥3`, anclaje Top-1 en el 100% de boletas y diseño de bloques sobre Top-12 (`80/220` tríos únicos).
+              - **Filtro Anti-Populares duro (EV pozo compartido)**: toggle en vivo (`≤3 n° ≤31`, `0 consecutivos`) con multiplicador EV real (`×1,31` / `+30,9%` premio neto esperado).
+              - **Simulación Monte Carlo (10.000 réplicas)**: percentil exacto de `3+` aciertos en Rueda 3×6 y bandera `supera P95`.
+              - **Nueva pantalla `Convergencia`**: curva interactiva `P(≥1 / ≥2 / ≥3)` para `1 a 7` boletas (Disjunta vs Núcleo-1).
             - **Novedades v2.2.0 (Modo Francotirador + Auditoría profunda)**:
               - **Corrección crítica de importación CSV**: nuevo `LottoCsvParser` unificado que soporta tanto el formato con comillas de `observatoriodesorteos`/`data/*.csv` (`sorteo,fecha,modalidad,...`) como el formato heredado de assets (`fecha,concurso,...`). Antes, el copiado de `data/*.csv` a `assets/` descartaba el 100% de las filas al iniciar en frío.
               - **Stacking causal real (cero fuga in-sample)**: el método Stacking ahora evalúa 4 familias independientes exclusivamente sobre sorteos pasados (`t-1 → t`) con regularización ridge L2.

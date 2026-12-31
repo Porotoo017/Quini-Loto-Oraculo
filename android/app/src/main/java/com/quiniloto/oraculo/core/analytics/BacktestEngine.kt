@@ -1,6 +1,9 @@
 package com.quiniloto.oraculo.core.analytics
 
+import com.quiniloto.oraculo.core.model.BacktestHorizonStat
 import com.quiniloto.oraculo.core.model.BacktestPoint
+import com.quiniloto.oraculo.core.model.ConvergencePoint
+import com.quiniloto.oraculo.core.model.MonteCarloBenchmark
 import com.quiniloto.oraculo.core.model.BacktestResult
 import com.quiniloto.oraculo.core.model.JuegoLotto
 import com.quiniloto.oraculo.core.model.MethodBacktestStat
@@ -72,7 +75,16 @@ object BacktestEngine {
         val theoryDistPct = DoubleArray(7) { k -> hypergeomProb(poolSize, k) * 100.0 }
 
         if (draws.size < 35) {
-            return BacktestResult(
+            val horizontes = computeHorizons(draws, byConc, poolSize)
+        val mcBench = runMonteCarloBenchmark3Plus(
+            obs3Count = wheel3Any3,
+            totalDraws = countToEval,
+            poolSize = poolSize,
+            replicas = 10_000,
+            seed = 202607L + countToEval.toLong()
+        )
+
+        return BacktestResult(
                 juego = juego, modalidad = modalidad, poolSize = poolSize,
                 sorteosEvaluados = 0,
                 promedioAciertosOraculo = 0.0,
@@ -92,7 +104,7 @@ object BacktestEngine {
             )
         }
 
-        val countToEval = min(evalCount.coerceIn(20, 200), draws.size - 25)
+        val countToEval = min(evalCount.coerceIn(20, 2000), draws.size - 25)
         val startIdx = draws.size - countToEval
 
         val freq = IntArray(poolSize)
@@ -160,6 +172,11 @@ object BacktestEngine {
         var wheel3Total = 0
         var wheel3Any1 = 0
         var wheel3Any2 = 0
+        var wheel3Any3 = 0
+        var hitsDynReg = 0
+        var hitsGated3 = 0
+        val regNames = 6
+        val llHist = Array(regNames) { ArrayDeque<Double>() }
 
         for (step in 0 until countToEval) {
             val t = startIdx + step
@@ -227,6 +244,45 @@ object BacktestEngine {
             hitsEwma += top6Hits(sEwma)
             if (hasCrossGame) hitsCross += top6Hits(sCross)
 
+            // Ensamble Dinámico por Régimen (ventana 50, zero-gate si LogLoss > teórico)
+            val regArr = arrayOf(sFreq, sRec, sPair, sMk, sMom, sEwma)
+            val regW = DoubleArray(regNames)
+            if (llHist[0].size >= 15) {
+                for (mi in 0 until regNames) {
+                    val ml = llHist[mi].average()
+                    regW[mi] = if (ml > llTheo + 1e-6) 0.0 else exp((llTheo - ml) * 400.0)
+                }
+            }
+            val rwSum = regW.sum()
+            if (rwSum <= 0.0) {
+                regW[0] = 1.0 / 3.0; regW[1] = 1.0 / 3.0; regW[2] = 1.0 / 3.0
+            } else {
+                for (mi in 0 until regNames) regW[mi] /= rwSum
+            }
+            val sDyn = DoubleArray(poolSize) { v ->
+                var acc = 0.0
+                for (mi in 0 until regNames) acc += regW[mi] * regArr[mi][v]
+                acc
+            }
+            val sGated = DoubleArray(poolSize) { v -> (sFreq[v] + sRec[v] + sPair[v]) / 3.0 }
+            hitsDynReg += top6Hits(sDyn)
+            hitsGated3 += top6Hits(sGated)
+
+            // Actualizar historial rolling de Log-Loss (después de predecir -> cero fuga)
+            for (mi in 0 until regNames) {
+                val arr = regArr[mi]
+                val mA = arr.average()
+                var ls = 0.0
+                for (v in 0 until poolSize) {
+                    val ph = (pBase + (arr[v] - mA) * 0.03).coerceIn(0.02, 0.40)
+                    val y = if (v in actualSet) 1.0 else 0.0
+                    ls += -(y * ln(ph) + (1.0 - y) * ln(1.0 - ph))
+                }
+                val dq = llHist[mi]
+                dq.addLast(ls / poolSize)
+                if (dq.size > 50) dq.removeFirst()
+            }
+
             // Evaluar cobertura real de la Rueda 3×6 (18 distintos)
             val top18 = (0 until poolSize).sortedByDescending { sEns[it] }.take(18)
             val ev18 = top18.filter { it % 2 == 0 }
@@ -244,6 +300,7 @@ object BacktestEngine {
             wheel3Total += wb.sumOf { bk -> bk.count { it in actualSet } }
             if (maxWb >= 1) wheel3Any1++
             if (maxWb >= 2) wheel3Any2++
+            if (maxWb >= 3) wheel3Any3++
 
             // Brier score & Log-loss con shrinkage calibrado v2.2 (evita sobreconfianza peor que uniforme)
             var ensSum = 0.0
@@ -309,6 +366,8 @@ object BacktestEngine {
             add(MethodBacktestStat("Pares cruzados (4m)", hitsPairs.toDouble() / countToEval, hitsPairs.toDouble() / countToEval - theoryMean))
             add(MethodBacktestStat("Momentum", hitsMom.toDouble() / countToEval, hitsMom.toDouble() / countToEval - theoryMean))
             add(MethodBacktestStat("EWMA multi-escala", hitsEwma.toDouble() / countToEval, hitsEwma.toDouble() / countToEval - theoryMean))
+            add(MethodBacktestStat("DynReg(50) L2", hitsDynReg.toDouble() / countToEval, hitsDynReg.toDouble() / countToEval - theoryMean))
+            add(MethodBacktestStat("Gated3 (sin sub-azar)", hitsGated3.toDouble() / countToEval, hitsGated3.toDouble() / countToEval - theoryMean))
             if (hasCrossGame) {
                 val otherName = if (juego == JuegoLotto.QUINI6) "Loto→Q6" else "Q6→Loto"
                 add(MethodBacktestStat("Cruce $otherName", hitsCross.toDouble() / countToEval, hitsCross.toDouble() / countToEval - theoryMean))
@@ -349,7 +408,250 @@ object BacktestEngine {
             pValorAproximado = pVal,
             conclusionHonesta = conclusion,
             ceroAciertosPct = zeroHitPct,
-            cruzadosEvaluados = hasCrossGame
+            cruzadosEvaluados = hasCrossGame,
+            horizontes = horizontes,
+            monteCarloBench = mcBench
         )
+    }
+
+    private fun computeHorizons(
+        draws: List<SorteoLotto>,
+        byConc: Map<Int, List<SorteoLotto>>,
+        poolSize: Int
+    ): List<BacktestHorizonStat> {
+        val candidates = listOf(150, 500, 1000, 2000)
+        val pBase = 6.0 / poolSize
+        val theoryMean = expectedHits(poolSize)
+        val maxAvail = draws.size - 30
+        if (maxAvail < 40) return emptyList()
+
+        val targets = candidates.filter { it <= maxAvail }.toMutableList()
+        if (maxAvail > 150 && (targets.isEmpty() || targets.last() < maxAvail - 80)) {
+            targets.add(maxAvail)
+        }
+        val out = ArrayList<BacktestHorizonStat>(targets.size)
+        for (reqW in targets) {
+            val startIdx = draws.size - reqW
+            val freq = IntArray(poolSize)
+            val lastSeen = IntArray(poolSize) { -1 }
+            val pairG = Array(poolSize) { IntArray(poolSize) }
+            val seenC = HashSet<Int>()
+            val gapAvg = poolSize / 6.0
+
+            fun ing(c: Int) {
+                if (!seenC.add(c)) return
+                for (cd in byConc[c].orEmpty()) {
+                    val ns = cd.numeros
+                    for (i in 0 until 6) for (j in i + 1 until 6) {
+                        pairG[ns[i]][ns[j]]++; pairG[ns[j]][ns[i]]++
+                    }
+                }
+            }
+            for (t in 0 until startIdx) {
+                for (v in draws[t].numeros) { freq[v]++; lastSeen[v] = t }
+                ing(draws[t].concurso)
+            }
+            var sumH = 0
+            var brSum = 0.0
+            var llSum = 0.0
+            for (t in startIdx until draws.size) {
+                val prev = draws[t - 1].numeros
+                val act = draws[t].numeros.toSet()
+                val s = DoubleArray(poolSize) { v ->
+                    val f = ((freq[v] + 2.0) / (t * 6.0 + 2.0 * poolSize)) * 6.0
+                    val g = if (lastSeen[v] >= 0) (t - 1 - lastSeen[v]) / gapAvg else 1.2
+                    val r = 1.0 - exp(-g * 0.85)
+                    var pc = 0.0
+                    for (a in prev) if (a != v) pc += pairG[a][v]
+                    val pp = (pc / max(1.0, t * 4.0)).coerceIn(0.0, 1.0)
+                    (f + r + pp) / 3.0
+                }
+                sumH += (0 until poolSize).sortedByDescending { s[it] }.take(6).count { it in act }
+                val mA = s.average()
+                for (v in 0 until poolSize) {
+                    val ph = (pBase + (s[v] - mA) * 0.03).coerceIn(0.02, 0.40)
+                    val y = if (v in act) 1.0 else 0.0
+                    brSum += (ph - y) * (ph - y)
+                    llSum += -(y * ln(ph) + (1.0 - y) * ln(1.0 - ph))
+                }
+                for (v in draws[t].numeros) { freq[v]++; lastSeen[v] = t }
+                ing(draws[t].concurso)
+            }
+            val avg = sumH.toDouble() / reqW
+            val se = sqrt(hypergeomVariance(poolSize) / reqW)
+            val z = (avg - theoryMean) / se
+            val pVal = (2.0 * (1.0 - normalCdf(abs(z)))).coerceIn(0.0, 1.0)
+            val denom = (reqW * poolSize).toDouble()
+            val verdict = when {
+                pVal < 0.05 && reqW < 500 -> "Posible overfit (validar N≥1000)"
+                pVal < 0.05 -> "Señal p<0.05 (auditar)"
+                else -> "Consistente con azar"
+            }
+            out.add(
+                BacktestHorizonStat(
+                    ventanaSolicitada = reqW,
+                    sorteosEvaluados = reqW,
+                    promedioObs = avg,
+                    diffVsAzar = avg - theoryMean,
+                    ci95Low = (avg - 1.96 * se).coerceAtLeast(0.0),
+                    ci95High = (avg + 1.96 * se).coerceAtMost(6.0),
+                    pValor = pVal,
+                    brierObs = brSum / denom,
+                    logLossObs = llSum / denom,
+                    veredicto = verdict
+                )
+            )
+        }
+        return out
+    }
+
+    /**
+     * Simulación Monte Carlo de 10.000 réplicas comparando la tasa observada de 3+ aciertos
+     * en la Rueda 3×6 frente a 10.000 muestras aleatorias hipergeométricas exactas.
+     */
+    fun runMonteCarloBenchmark3Plus(
+        obs3Count: Int,
+        totalDraws: Int,
+        poolSize: Int,
+        replicas: Int = 10_000,
+        seed: Long = 202607L
+    ): MonteCarloBenchmark {
+        var rng = seed
+        fun nextDouble(): Double {
+            rng = rng * 6364136223846793005L + 1442695040888963407L
+            return ((rng ushr 11) and 0x1FFFFFFFFFFFFFL).toDouble() / 9007199254740992.0
+        }
+        fun nextInt(bound: Int): Int {
+            rng = rng * 6364136223846793005L + 1442695040888963407L
+            return ((rng ushr 33).toInt() and 0x7FFFFFFF) % bound
+        }
+        // Estimar probabilidad exacta de max>=3 en 3 boletas disjuntas de 6 (6/46 -> ~6.7%)
+        val m0 = (0 until 6).fold(0L) { a, v -> a or (1L shl v) }
+        val m1 = (6 until 12).fold(0L) { a, v -> a or (1L shl v) }
+        val m2 = (12 until 18).fold(0L) { a, v -> a or (1L shl v) }
+        val estSamples = 8000
+        val used = IntArray(poolSize)
+        var stamp = 1
+        var hit3Est = 0
+        for (i in 0 until estSamples) {
+            stamp++
+            var mask = 0L; var p = 0
+            while (p < 6) {
+                val x = nextInt(poolSize)
+                if (used[x] != stamp) { used[x] = stamp; mask = mask or (1L shl x); p++ }
+            }
+            val mx = max(
+                java.lang.Long.bitCount(mask and m0),
+                max(java.lang.Long.bitCount(mask and m1), java.lang.Long.bitCount(mask and m2))
+            )
+            if (mx >= 3) hit3Est++
+        }
+        val p3 = (hit3Est.toDouble() / estSamples).coerceIn(0.01, 0.25)
+
+        // 10.000 réplicas binomiales exactas usando CDF Poisson-Normal/exacta vía suma de Bernoullis?
+        // Usamos CDF binomial exacta precomputada (O(1) por réplica con búsqueda binaria)
+        val n = max(1, totalDraws)
+        val mean = n * p3
+        val sd = sqrt(max(1e-6, n * p3 * (1.0 - p3)))
+        val maxK = min(n, (mean + 6.0 * sd).toInt() + 4)
+        val cdf = DoubleArray(maxK + 1)
+        var logPmf = n * ln(1.0 - p3)
+        var acc = exp(logPmf)
+        cdf[0] = acc
+        val ratio = p3 / (1.0 - p3)
+        for (k in 1..maxK) {
+            logPmf += ln((n - k + 1).toDouble() / k.toDouble()) + ln(ratio)
+            acc += exp(logPmf)
+            cdf[k] = acc.coerceAtMost(1.0)
+        }
+        var leCount = 0
+        for (r in 0 until replicas) {
+            val u = nextDouble()
+            var lo = 0; var hi = maxK
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (cdf[mid] < u) lo = mid + 1 else hi = mid
+            }
+            if (lo <= obs3Count) leCount++
+        }
+        val pct = (leCount * 100.0) / replicas
+        return MonteCarloBenchmark(
+            replicas = replicas,
+            aciertos3PlusObs = obs3Count,
+            totalSorteos = n,
+            tasa3PlusObsPct = (obs3Count * 100.0) / n,
+            tasa3PlusAzarPct = p3 * 100.0,
+            percentilMc = pct,
+            superaP95 = pct >= 95.0
+        )
+    }
+
+    /**
+     * Curva de Convergencia (N = 1..maxTickets boletas) para UI/UX de puntería.
+     * Soporta modo Disjunta (cero repetición) y Núcleo-1 (Top-1 en 100% de las boletas).
+     */
+    fun computeConvergenceCurve(
+        maxTickets: Int = 7,
+        poolSize: Int = 46,
+        coreAnchored: Boolean = false,
+        samples: Int = 6000,
+        seed: Long = 202612L
+    ): List<ConvergencePoint> {
+        val out = ArrayList<ConvergencePoint>(maxTickets)
+        var rng = seed
+        fun nextInt(bound: Int): Int {
+            rng = rng * 6364136223846793005L + 1442695040888963407L
+            return ((rng ushr 33).toInt() and 0x7FFFFFFF) % bound
+        }
+        // Pre-generar sorteos aleatorios determinísticos
+        val draws = LongArray(samples)
+        val used = IntArray(poolSize)
+        var stamp = 1
+        for (i in 0 until samples) {
+            stamp++
+            var mask = 0L; var p = 0
+            while (p < 6) {
+                val x = nextInt(poolSize)
+                if (used[x] != stamp) { used[x] = stamp; mask = mask or (1L shl x); p++ }
+            }
+            draws[i] = mask
+        }
+
+        for (k in 1..maxTickets) {
+            val tMasks = LongArray(k) { bi ->
+                if (!coreAnchored) {
+                    var m = 0L
+                    for (j in 0 until 6) m = m or (1L shl ((bi * 6 + j) % poolSize))
+                    m
+                } else {
+                    var m = 1L // #0 en 100% de las boletas
+                    for (j in 0 until 5) m = m or (1L shl ((1 + bi * 5 + j) % poolSize))
+                    m
+                }
+            }
+            var c1 = 0; var c2 = 0; var c3 = 0
+            var tot = 0
+            for (d in draws) {
+                var mx = 0
+                for (tm in tMasks) {
+                    val h = java.lang.Long.bitCount(d and tm)
+                    tot += h
+                    if (h > mx) mx = h
+                }
+                if (mx >= 1) c1++
+                if (mx >= 2) c2++
+                if (mx >= 3) c3++
+            }
+            out.add(
+                ConvergencePoint(
+                    boletas = k,
+                    probUnoMasPct = c1 * 100.0 / samples,
+                    probDosMasPct = c2 * 100.0 / samples,
+                    probTresMasPct = c3 * 100.0 / samples,
+                    expectedTotal = tot.toDouble() / samples
+                )
+            )
+        }
+        return out
     }
 }

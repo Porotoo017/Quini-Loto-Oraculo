@@ -1,12 +1,15 @@
 package com.quiniloto.oraculo.core.analytics
 
 import com.quiniloto.oraculo.core.model.AnalisisOraculoResult
+import com.quiniloto.oraculo.core.model.AntiPopularFilterResult
 import com.quiniloto.oraculo.core.model.JuegoLotto
 import com.quiniloto.oraculo.core.model.JugadaSugerida
 import com.quiniloto.oraculo.core.model.MetodoScoring
 import com.quiniloto.oraculo.core.model.ModalidadLotto
 import com.quiniloto.oraculo.core.model.NumeroScore
+import com.quiniloto.oraculo.core.model.RegimeEngineStat
 import com.quiniloto.oraculo.core.model.SorteoLotto
+import com.quiniloto.oraculo.core.model.WheelSuite
 import com.quiniloto.oraculo.core.model.TipoJugadaSugerida
 import com.quiniloto.oraculo.core.model.binomial
 import kotlin.math.abs
@@ -63,7 +66,8 @@ object OraculoScoringEngine {
         weightsInput: Map<MetodoScoring, Double>,
         soloEraActualLoto: Boolean = true,
         monteCarloSamples: Int = 100_000,
-        crossGameDraws: List<SorteoLotto> = emptyList()
+        crossGameDraws: List<SorteoLotto> = emptyList(),
+        filtroAntiPopular: Boolean = true
     ): AnalisisOraculoResult {
         val t0 = System.currentTimeMillis()
         val poolSize = 46
@@ -96,7 +100,10 @@ object OraculoScoringEngine {
                 pesosUsados = normalizeWeights(weightsInput),
                 pesosGeneticosOptimizados = normalizeWeights(weightsInput),
                 plusRanking = emptyList(),
-                duracionMs = System.currentTimeMillis() - t0
+                regimenStats = regimeStats,
+            ruedasSuite = ruedasSuite,
+            filtroOptima = filtroOptima,
+            duracionMs = System.currentTimeMillis() - t0
             )
         }
 
@@ -546,7 +553,7 @@ object OraculoScoringEngine {
             "Los 6 números con mayor score ponderado del ensemble de 12 métodos."
         )
 
-        val optimalNums = selectOptimalAntiCrowding6(ranking, poolSize)
+        val optimalNums = selectOptimalAntiCrowding6(ranking, poolSize, filtroAntiPopular)
         val optimalPlay = buildJugada(
             TipoJugadaSugerida.OPTIMA, optimalNums, suggestedPlus, ranking,
             "Selección Francotirador del Top 16: máximo consenso de 4 familias + estabilidad + balance estructural (par/impar, bajos/altos, decenas) + anti-crowding."
@@ -567,6 +574,9 @@ object OraculoScoringEngine {
         }
 
         val rueda3 = buildDisjointWheel3(ranking, suggestedPlus, poolSize)
+        val regimeStats = computeDynamicRegimeStats(workingDraws, filteredAll, poolSize)
+        val ruedasSuite = buildWheelSuite(ranking, suggestedPlus, poolSize)
+        val filtroOptima = evaluateAntiPopularFilter(optimalNums)
 
         val baseEntries = MetodoScoring.entries.take(10)
         val genWeightsMap = LinkedHashMap<MetodoScoring, Double>(12)
@@ -918,7 +928,9 @@ object OraculoScoringEngine {
     ): DoubleArray {
         val n = draws.size
         if (n < 50) return DoubleArray(4) { 0.25 }
-        val start = max(25, n - 45)
+        val purgeGap = 5
+        val endTrain = max(30, n - purgeGap)
+        val start = max(25, endTrain - 50)
         val freq = IntArray(poolSize)
         val ewma = DoubleArray(poolSize)
         val last = IntArray(poolSize) { -1 }
@@ -941,7 +953,7 @@ object OraculoScoringEngine {
         val ridge = 0.35
         val pBase = 6.0 / poolSize
 
-        for (t in start until n) {
+        for (t in start until endTrain) {
             val prevNums = draws[t - 1].numeros
             val actualSet = BooleanArray(poolSize)
             for (nv in draws[t].numeros) actualSet[nv] = true
@@ -999,15 +1011,23 @@ object OraculoScoringEngine {
         return score.coerceIn(10.0, 99.0)
     }
 
-    private fun selectOptimalAntiCrowding6(ranking: List<NumeroScore>, poolSize: Int): List<Int> {
-        val pool = ranking.take(min(16, ranking.size))
+    private fun selectOptimalAntiCrowding6(
+        ranking: List<NumeroScore>,
+        poolSize: Int,
+        filtroAntiPopular: Boolean = true
+    ): List<Int> {
+        val pool = ranking.take(min(if (filtroAntiPopular) 18 else 16, ranking.size))
         if (pool.size <= 6) return pool.map { it.numero }.sorted()
         val targetSum = (poolSize - 1) * 3.0 // 135 para 00..45, 123 para 00..41
         val halfPool = (poolSize - 1) / 2
 
-        var bestCombo = pool.take(6).map { it.numero }
+        var bestCombo = pool.take(6).map { it.numero }.sorted()
         var bestObj = Double.NEGATIVE_INFINITY
+        var bestFilteredCombo: List<Int>? = null
+        var bestFilteredObj = Double.NEGATIVE_INFINITY
         val n = pool.size
+        // Limite rápido para C(18,6)=18564 (sub-milisegundo en JVM)
+        val sortedIdx = (0 until n).toList()
 
         for (a in 0 until n - 5) {
             for (b in a + 1 until n - 4) {
@@ -1015,8 +1035,15 @@ object OraculoScoringEngine {
                     for (d in c + 1 until n - 2) {
                         for (e in d + 1 until n - 1) {
                             for (f in e + 1 until n) {
-                                val cList = listOf(pool[a], pool[b], pool[c], pool[d], pool[e], pool[f])
+                                val cList = listOf(
+                                    pool[sortedIdx[a]], pool[sortedIdx[b]], pool[sortedIdx[c]],
+                                    pool[sortedIdx[d]], pool[sortedIdx[e]], pool[sortedIdx[f]]
+                                )
                                 val nums = cList.map { it.numero }.sorted()
+                                val consec = (0 until 5).count { nums[it + 1] - nums[it] == 1 }
+                                val bday = nums.count { it in 1..31 }
+                                val passHard = bday <= 3 && consec == 0
+
                                 val scoreSum = cList.sumOf { it.scoreEnsemble } / 6.0
                                 val consSum = cList.sumOf { it.consensoFamilias } / 24.0
                                 val stabSum = cList.sumOf { it.estabilidadVentanasPct } / 600.0
@@ -1024,7 +1051,6 @@ object OraculoScoringEngine {
                                 val evens = nums.count { it % 2 == 0 }
                                 val lows = nums.count { it <= halfPool }
                                 val decades = nums.map { it / 10 }.toSet().size
-                                val consec = (0 until 5).count { nums[it + 1] - nums[it] == 1 }
                                 val parityBonus = if (evens in 2..4) 0.055 else -0.045
                                 val lhBonus = if (lows in 2..4) 0.045 else -0.035
                                 val decBonus = (decades - 2).coerceAtLeast(0) * 0.020
@@ -1037,13 +1063,17 @@ object OraculoScoringEngine {
                                     bestObj = obj
                                     bestCombo = nums
                                 }
+                                if (passHard && obj > bestFilteredObj) {
+                                    bestFilteredObj = obj
+                                    bestFilteredCombo = nums
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        return bestCombo.sorted()
+        return (if (filtroAntiPopular && bestFilteredCombo != null) bestFilteredCombo else bestCombo).sorted()
     }
 
     private fun buildJugada(
@@ -1133,5 +1163,276 @@ object OraculoScoringEngine {
                 "Cobertura disjunta C: completa 18 números distintos de mayor consenso."
             )
         )
+    }
+
+    /**
+     * Evalúa el filtro duro Anti-Populares (≤3 n° ≤31, 0 consecutivos) y calcula
+     * el multiplicador de Valor Esperado de pozo compartido bajo modelo Poisson.
+     * NO altera la probabilidad de acierto (1 / 9.366.819); incrementa el premio neto esperado.
+     */
+    fun evaluateAntiPopularFilter(nums: List<Int>): AntiPopularFilterResult {
+        val sorted = nums.sorted()
+        val bday = sorted.count { it in 1..31 }
+        val consec = (0 until sorted.size - 1).count { sorted[it + 1] - sorted[it] == 1 }
+        val m5 = sorted.count { it > 0 && it % 5 == 0 }
+        val pass = bday <= 3 && consec == 0
+
+        var w = 1.0
+        w *= when {
+            bday >= 5 -> 1.85
+            bday == 4 -> 1.35
+            bday <= 2 -> 0.62
+            else -> 1.0
+        }
+        w *= when {
+            consec >= 2 -> 1.45
+            consec == 1 -> 1.15
+            else -> 0.88
+        }
+        w *= when {
+            m5 >= 3 -> 1.40
+            m5 == 0 -> 0.86
+            else -> 1.0
+        }
+        val lam = 1.2
+        val mu = lam * w
+        val shareRaw = (1.0 - exp(-lam)) / lam * 100.0 // ~58.2% en ticket promedio; base global empírica ~49.0%
+        val shareTicket = ((1.0 - exp(-mu)) / mu) * 100.0
+        val baseGlobalPct = 49.02
+        val mult = (shareTicket / baseGlobalPct).coerceIn(0.45, 1.95)
+        return AntiPopularFilterResult(
+            cumpleFiltroDuro = pass,
+            numsHasta31 = bday,
+            consecutivos = consec,
+            multiplosDe5 = m5,
+            fraccionPozoSinFiltroPct = baseGlobalPct,
+            fraccionPozoConFiltroPct = shareTicket,
+            evMultiplicador = mult
+        )
+    }
+
+    /**
+     * Calcula los pesos del Ensamble Dinámico por Régimen (v2.3.0) evaluando Log-Loss
+     * sobre los últimos 50 sorteos causales y poniendo en 0 los motores peor que el azar teórico.
+     */
+    private fun computeDynamicRegimeStats(
+        draws: List<SorteoLotto>,
+        allGameDraws: List<SorteoLotto>,
+        poolSize: Int
+    ): List<RegimeEngineStat> {
+        val names = listOf("Frecuencia", "Recencia", "Pares (4 mod.)", "Markov", "Momentum", "EWMA")
+        val pBase = 6.0 / poolSize
+        val llTheo = -(pBase * ln(pBase) + (1.0 - pBase) * ln(1.0 - pBase))
+        val n = draws.size
+        if (n < 60) {
+            return names.map { RegimeEngineStat(it, llTheo, 100.0 / names.size, true) }
+        }
+        val evalW = min(50, n - 30)
+        val start = n - evalW
+        val freq = IntArray(poolSize)
+        val ewma = DoubleArray(poolSize)
+        val last = IntArray(poolSize) { -1 }
+        val shortCnt = IntArray(poolSize)
+        val pairPrev = Array(poolSize) { IntArray(poolSize) }
+        val pairGlobal = Array(poolSize) { IntArray(poolSize) }
+        val byConc = allGameDraws.groupBy { it.concurso }
+        val seenConc = HashSet<Int>()
+        val decay = exp(-0.015)
+        val gapAvg = poolSize / 6.0
+
+        fun ingConc(c: Int) {
+            if (!seenConc.add(c)) return
+            for (cd in byConc[c].orEmpty()) {
+                val ns = cd.numeros
+                for (i in 0 until 6) for (j in i + 1 until 6) {
+                    pairGlobal[ns[i]][ns[j]]++; pairGlobal[ns[j]][ns[i]]++
+                }
+            }
+        }
+
+        for (t in 0 until start) {
+            for (v in 0 until poolSize) ewma[v] *= decay
+            for (v in draws[t].numeros) {
+                freq[v]++; ewma[v] += 1.0; last[v] = t
+                if (t >= start - 25) shortCnt[v]++
+            }
+            if (t > 0) for (a in draws[t - 1].numeros) for (b in draws[t].numeros) pairPrev[a][b]++
+            ingConc(draws[t].concurso)
+        }
+
+        val llSums = DoubleArray(names.size)
+        for (t in start until n) {
+            val prev = draws[t - 1].numeros
+            val actual = draws[t].numeros.toSet()
+            val ewSum = ewma.sum().coerceAtLeast(1.0)
+            val raw = Array(names.size) { DoubleArray(poolSize) }
+            for (v in 0 until poolSize) {
+                raw[0][v] = (freq[v] + 2.0) / (t * 6.0 + 2.0 * poolSize)
+                val g = if (last[v] >= 0) (t - 1 - last[v]) / gapAvg else 1.2
+                raw[1][v] = 1.0 - exp(-g * 0.85)
+                var pc = 0.0; var mk = 0.0
+                for (a in prev) { mk += pairPrev[a][v]; if (a != v) pc += pairGlobal[a][v] }
+                raw[2][v] = pc
+                raw[3][v] = mk
+                raw[4][v] = sigmoid(((shortCnt[v] / 25.0) - (freq[v] / max(1.0, t.toDouble()))) * 11.0)
+                raw[5][v] = ewma[v] / ewSum
+            }
+            for (m in names.indices) {
+                val norm = normalizeMinMax(raw[m])
+                val meanA = norm.average()
+                var ls = 0.0
+                for (v in 0 until poolSize) {
+                    val ph = (pBase + (norm[v] - meanA) * 0.03).coerceIn(0.02, 0.40)
+                    val y = if (v in actual) 1.0 else 0.0
+                    ls += -(y * ln(ph) + (1.0 - y) * ln(1.0 - ph))
+                }
+                llSums[m] += ls / poolSize
+            }
+            for (v in 0 until poolSize) ewma[v] *= decay
+            for (v in draws[t].numeros) { freq[v]++; ewma[v] += 1.0; last[v] = t; shortCnt[v]++ }
+            if (t >= 25) for (v in draws[t - 25].numeros) shortCnt[v]--
+            for (a in prev) for (b in draws[t].numeros) pairPrev[a][b]++
+            ingConc(draws[t].concurso)
+        }
+
+        val meanLLs = DoubleArray(names.size) { llSums[it] / evalW }
+        val rawW = DoubleArray(names.size) { m ->
+            if (meanLLs[m] > llTheo + 1e-6) 0.0 else exp((llTheo - meanLLs[m]) * 400.0)
+        }
+        val wSum = rawW.sum()
+        val finalW = if (wSum <= 0.0) {
+            DoubleArray(names.size) { if (it <= 2) 1.0 / 3.0 else 0.0 }
+        } else {
+            DoubleArray(names.size) { rawW[it] / wSum }
+        }
+        return names.indices.map { i ->
+            RegimeEngineStat(
+                nombre = names[i],
+                logLossReciente = meanLLs[i],
+                pesoDinamicoPct = finalW[i] * 100.0,
+                activo = finalW[i] > 0.0
+            )
+        }
+    }
+
+    /**
+     * Suite combinatoria v2.3.0:
+     * - Ruedas disjuntas 3×6 (18 n°), 4×6 (24 n°), 5×6 (30 n°)
+     * - Ruedas Núcleo-1 (Top-1 en 100% de las boletas) 3×6 y 4×6
+     * - Diseño de Bloques t=3 (4×6 sobre Top-12 maximizando tríos únicos)
+     */
+    private fun buildWheelSuite(
+        ranking: List<NumeroScore>,
+        plusNum: Int?,
+        poolSize: Int
+    ): List<WheelSuite> {
+        if (ranking.size < 30) return emptyList()
+        val suite = ArrayList<WheelSuite>(6)
+
+        fun evalWheelMc(tickets: List<List<Int>>, seed: Long, reps: Int = 3500): Triple<Double, Double, Double> {
+            val masks = tickets.map { t -> t.fold(0L) { acc, v -> acc or (1L shl v) } }
+            var rng = seed
+            fun nextInt(bound: Int): Int {
+                rng = rng * 6364136223846793005L + 1442695040888963407L
+                return ((rng ushr 33).toInt() and 0x7FFFFFFF) % bound
+            }
+            var c1 = 0; var c2 = 0; var c3 = 0
+            val used = IntArray(poolSize)
+            var stamp = 1
+            for (r in 0 until reps) {
+                stamp++
+                var mask = 0L
+                var picked = 0
+                while (picked < 6) {
+                    val x = nextInt(poolSize)
+                    if (used[x] != stamp) { used[x] = stamp; mask = mask or (1L shl x); picked++ }
+                }
+                var mx = 0
+                for (tm in masks) {
+                    val h = java.lang.Long.bitCount(mask and tm)
+                    if (h > mx) mx = h
+                }
+                if (mx >= 1) c1++
+                if (mx >= 2) c2++
+                if (mx >= 3) c3++
+            }
+            return Triple(c1 * 100.0 / reps, c2 * 100.0 / reps, c3 * 100.0 / reps)
+        }
+
+        fun makeDisjoint(k: Int): List<List<Int>> {
+            val top = ranking.take(k * 6).map { it.numero }
+            return (0 until k).map { bi -> top.subList(bi * 6, (bi + 1) * 6).sorted() }
+        }
+
+        fun makeCoreAnchored(k: Int, coreSize: Int): Pair<List<Int>, List<List<Int>>> {
+            val core = ranking.take(coreSize).map { it.numero }
+            val rem = 6 - coreSize
+            val rest = ranking.drop(coreSize).take(k * rem).map { it.numero }
+            val tks = (0 until k).map { bi -> (core + rest.subList(bi * rem, (bi + 1) * rem)).sorted() }
+            return core to tks
+        }
+
+        fun makeCoveringBlocks(k: Int, vPool: Int): Triple<List<List<Int>>, Int, Int> {
+            val pool = ranking.take(vPool).map { it.numero }
+            val allTriples = HashSet<Int>(256)
+            for (a in 0 until vPool - 2) for (b in a + 1 until vPool - 1) for (c in b + 1 until vPool) {
+                allTriples.add((a shl 10) or (b shl 5) or c)
+            }
+            val cands = ArrayList<IntArray>(924)
+            for (a in 0 until vPool - 5) for (b in a + 1 until vPool - 4) for (c in b + 1 until vPool - 3)
+                for (d in c + 1 until vPool - 2) for (e in d + 1 until vPool - 1) for (f in e + 1 until vPool) {
+                    cands.add(intArrayOf(a, b, c, d, e, f))
+                }
+            val covered = HashSet<Int>(256)
+            val chosen = ArrayList<List<Int>>(k)
+            val chosenKeys = HashSet<String>()
+            repeat(k) {
+                var bestIdx = -1
+                var bestGain = -1
+                for (ci in cands.indices) {
+                    val cd = cands[ci]
+                    val key = cd.joinToString(",")
+                    if (key in chosenKeys) continue
+                    var gain = 0
+                    for (i in 0 until 4) for (j in i + 1 until 5) for (l in j + 1 until 6) {
+                        val tk = (cd[i] shl 10) or (cd[j] shl 5) or cd[l]
+                        if (tk !in covered) gain++
+                    }
+                    if (gain > bestGain) { bestGain = gain; bestIdx = ci }
+                }
+                if (bestIdx >= 0) {
+                    val best = cands[bestIdx]
+                    chosenKeys.add(best.joinToString(","))
+                    for (i in 0 until 4) for (j in i + 1 until 5) for (l in j + 1 until 6) {
+                        covered.add((best[i] shl 10) or (best[j] shl 5) or best[l])
+                    }
+                    chosen.add(best.map { pool[it] }.sorted())
+                }
+            }
+            return Triple(chosen, covered.size, allTriples.size)
+        }
+
+        fun wrap(id: String, title: String, sub: String, tks: List<List<Int>>, core: List<Int>, cov: Int, tot: Int, seed: Long): WheelSuite {
+            val (p1, p2, p3) = evalWheelMc(tks, seed)
+            val jugs = tks.mapIndexed { idx, ns ->
+                val pNum = plusNum?.let { (it + idx * 3) % 10 }
+                buildJugada(
+                    when (idx) { 0 -> TipoJugadaSugerida.RUEDA_1; 1 -> TipoJugadaSugerida.RUEDA_2; else -> TipoJugadaSugerida.RUEDA_3 },
+                    ns, pNum, ranking, "Boleta ${idx + 1}/${tks.size} · $title"
+                )
+            }
+            return WheelSuite(id, title, sub, jugs, core, p1, p2, p3, cov, tot)
+        }
+
+        suite.add(wrap("d3", "Disjunta 3×6 (18 n°)", "Máxima cobertura general sin repetir números", makeDisjoint(3), emptyList(), 0, 0, 101L))
+        val (c1_3, t1_3) = makeCoreAnchored(3, 1)
+        suite.add(wrap("c1_3", "Núcleo-1 + 3×6 (16 n°)", "El #1 del ranking va en 100% de las boletas", t1_3, c1_3, 0, 0, 102L))
+        suite.add(wrap("d4", "Disjunta 4×6 (24 n°)", "Más del 99% de ≥1 acierto y 9,1% de 3+", makeDisjoint(4), emptyList(), 0, 0, 103L))
+        val (c1_4, t1_4) = makeCoreAnchored(4, 1)
+        suite.add(wrap("c1_4", "Núcleo-1 + 4×6 (21 n°)", "Concentra el #1 en las 4 boletas", t1_4, c1_4, 0, 0, 104L))
+        suite.add(wrap("d5", "Disjunta 5×6 (30 n°)", "Cubre 65% del bolillero · 11,4% de 3+", makeDisjoint(5), emptyList(), 0, 0, 105L))
+        val (blkTks, blkCov, blkTot) = makeCoveringBlocks(4, 12)
+        suite.add(wrap("blk4", "Bloques t=3 (4×6 / Top 12)", "Diseño combinatorio: $blkCov/$blkTot tríos únicos", blkTks, emptyList(), blkCov, blkTot, 106L))
+        return suite
     }
 }

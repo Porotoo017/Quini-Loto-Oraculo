@@ -282,7 +282,8 @@ class AppPrefsStore(context: Context) {
     fun loadConfig(): AppConfig {
         val auto = prefs.getBoolean("auto_update", true)
         val soloActual = prefs.getBoolean("solo_era_actual_loto", true)
-        val btWin = prefs.getInt("backtest_window", 100).coerceIn(40, 200)
+        val btWin = prefs.getInt("backtest_window", 150).coerceIn(40, 2000)
+        val antiPop = prefs.getBoolean("filtro_antipopular", true)
         val weights = MetodoScoring.entries.associateWith { m ->
             prefs.getFloat("w_${m.id}", m.defaultWeight.toFloat()).toDouble().coerceIn(0.0, 1.0)
         }
@@ -290,6 +291,7 @@ class AppPrefsStore(context: Context) {
             autoUpdateEnabled = auto,
             soloEraActualLoto = soloActual,
             backtestWindow = btWin,
+            filtroAntiPopularActivo = antiPop,
             weights = weights
         )
     }
@@ -298,7 +300,8 @@ class AppPrefsStore(context: Context) {
         val ed = prefs.edit()
             .putBoolean("auto_update", cfg.autoUpdateEnabled)
             .putBoolean("solo_era_actual_loto", cfg.soloEraActualLoto)
-            .putInt("backtest_window", cfg.backtestWindow)
+            .putInt("backtest_window", cfg.backtestWindow.coerceIn(40, 2000))
+            .putBoolean("filtro_antipopular", cfg.filtroAntiPopularActivo)
         cfg.weights.forEach { (m, v) -> ed.putFloat("w_${m.id}", v.toFloat()) }
         ed.apply()
     }

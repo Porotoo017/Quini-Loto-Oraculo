@@ -168,7 +168,8 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
                             modalidad = mod,
                             weightsInput = cfg.weights,
                             soloEraActualLoto = cfg.soloEraActualLoto,
-                            crossGameDraws = draws.filter { it.juego != juego }
+                            crossGameDraws = draws.filter { it.juego != juego },
+                            filtroAntiPopular = cfg.filtroAntiPopularActivo
                         )
                     }.getOrNull()
                 }
@@ -292,9 +293,20 @@ class QuiniLotoViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setBacktestWindow(win: Int) {
-        val next = configState.value.copy(backtestWindow = win.coerceIn(40, 200))
+        val next = configState.value.copy(backtestWindow = win.coerceIn(40, 2000))
         configState.value = next
         prefs.saveConfig(next)
+    }
+
+    fun toggleFiltroAntiPopular(enabled: Boolean) {
+        val next = configState.value.copy(filtroAntiPopularActivo = enabled)
+        configState.value = next
+        prefs.saveConfig(next)
+        toastState.value = if (enabled) {
+            "Filtro Anti-Populares activado (≤3 n° ≤31, 0 consecutivos)."
+        } else {
+            "Filtro Anti-Populares desactivado."
+        }
     }
 
     fun guardarJugadaSugerida(sug: JugadaSugerida, costoArs: Double = 0.0) {

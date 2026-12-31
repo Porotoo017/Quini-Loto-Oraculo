@@ -178,4 +178,64 @@ class OraculoEngineTests {
         assertTrue(kotlin.math.abs(bt.brierObservado - bt.brierTeorico) < 0.005)
         assertTrue(bt.comparativaMetodos.any { it.nombre.contains("Cruce") })
     }
+
+    @Test
+    fun regimeDynamicEnsembleAndWheelSuiteAreValid() {
+        val draws = makeSyntheticDraws(220, JuegoLotto.QUINI6)
+        val res = OraculoScoringEngine.analyze(
+            allDrawsForGame = draws,
+            juego = JuegoLotto.QUINI6,
+            modalidad = ModalidadLotto.TRADICIONAL,
+            weightsInput = MetodoScoring.entries.associateWith { it.defaultWeight },
+            monteCarloSamples = 10_000,
+            filtroAntiPopular = true
+        )
+        assertEquals(6, res.regimenStats.size)
+        val wSum = res.regimenStats.sumOf { it.pesoDinamicoPct }
+        assertTrue(kotlin.math.abs(wSum - 100.0) < 0.5)
+
+        assertTrue(res.ruedasSuite.size >= 6)
+        val coreWheel = res.ruedasSuite.first { it.id == "c1_3" }
+        assertEquals(1, coreWheel.coreNumbers.size)
+        val topCore = coreWheel.coreNumbers.first()
+        assertTrue(coreWheel.boletas.all { topCore in it.numeros })
+
+        val blockWheel = res.ruedasSuite.first { it.id == "blk4" }
+        assertTrue(blockWheel.triplesCubiertos >= 60)
+        assertEquals(220, blockWheel.triplesTotales)
+    }
+
+    @Test
+    fun antiPopularFilterComputesExactEvAndRejectsDates() {
+        val bad = OraculoScoringEngine.evaluateAntiPopularFilter(listOf(1, 2, 3, 10, 20, 25))
+        assertTrue(!bad.cumpleFiltroDuro)
+        assertTrue(bad.numsHasta31 == 6)
+        assertTrue(bad.consecutivos >= 2)
+
+        val good = OraculoScoringEngine.evaluateAntiPopularFilter(listOf(7, 18, 29, 34, 39, 44))
+        assertTrue(good.cumpleFiltroDuro)
+        assertTrue(good.evMultiplicador > 1.15)
+    }
+
+    @Test
+    fun backtestHorizonsMonteCarlo10kAndConvergenceWork() {
+        val draws = makeSyntheticDraws(600, JuegoLotto.QUINI6)
+        val bt = BacktestEngine.runWalkForward(
+            allDrawsForGame = draws,
+            juego = JuegoLotto.QUINI6,
+            modalidad = ModalidadLotto.TRADICIONAL,
+            weights = MetodoScoring.entries.associateWith { it.defaultWeight },
+            evalCount = 500
+        )
+        assertEquals(500, bt.sorteosEvaluados)
+        assertTrue(bt.horizontes.isNotEmpty())
+        val mc = bt.monteCarloBench
+        assertTrue(mc != null && mc.replicas == 10_000 && mc.percentilMc in 0.0..100.0)
+        assertTrue(bt.comparativaMetodos.any { it.nombre.contains("DynReg") })
+
+        val curve = BacktestEngine.computeConvergenceCurve(maxTickets = 5, poolSize = 46, coreAnchored = false, samples = 2000)
+        assertEquals(5, curve.size)
+        assertTrue(curve[4].probUnoMasPct > curve[0].probUnoMasPct)
+        assertTrue(curve[4].expectedTotal > curve[0].expectedTotal)
+    }
 }
