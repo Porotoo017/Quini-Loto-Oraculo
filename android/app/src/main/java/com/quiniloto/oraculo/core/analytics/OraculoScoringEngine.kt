@@ -100,10 +100,7 @@ object OraculoScoringEngine {
                 pesosUsados = normalizeWeights(weightsInput),
                 pesosGeneticosOptimizados = normalizeWeights(weightsInput),
                 plusRanking = emptyList(),
-                regimenStats = regimeStats,
-            ruedasSuite = ruedasSuite,
-            filtroOptima = filtroOptima,
-            duracionMs = System.currentTimeMillis() - t0
+                duracionMs = System.currentTimeMillis() - t0
             )
         }
 
@@ -618,6 +615,9 @@ object OraculoScoringEngine {
                     append(crossGameRef.joinToString("-") { it.toString().padStart(2, '0') })
                 }
             },
+            regimenStats = regimeStats,
+            ruedasSuite = ruedasSuite,
+            filtroOptima = filtroOptima,
             duracionMs = System.currentTimeMillis() - t0
         )
     }

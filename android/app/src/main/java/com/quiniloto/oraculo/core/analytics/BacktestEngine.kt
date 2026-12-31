@@ -75,16 +75,7 @@ object BacktestEngine {
         val theoryDistPct = DoubleArray(7) { k -> hypergeomProb(poolSize, k) * 100.0 }
 
         if (draws.size < 35) {
-            val horizontes = computeHorizons(draws, byConc, poolSize)
-        val mcBench = runMonteCarloBenchmark3Plus(
-            obs3Count = wheel3Any3,
-            totalDraws = countToEval,
-            poolSize = poolSize,
-            replicas = 10_000,
-            seed = 202607L + countToEval.toLong()
-        )
-
-        return BacktestResult(
+            return BacktestResult(
                 juego = juego, modalidad = modalidad, poolSize = poolSize,
                 sorteosEvaluados = 0,
                 promedioAciertosOraculo = 0.0,
@@ -383,6 +374,15 @@ object BacktestEngine {
             else ->
                 "Variación muestral negativa temporal (p = ${String.format("%.3f", pVal)}): normal dentro del ruido estadístico (0 ac.: ${String.format("%.1f%%", zeroHitPct)}). $ruedaLine"
         }
+
+        val horizontes = computeHorizons(draws, byConc, poolSize)
+        val mcBench = runMonteCarloBenchmark3Plus(
+            obs3Count = wheel3Any3,
+            totalDraws = countToEval,
+            poolSize = poolSize,
+            replicas = 10_000,
+            seed = 202607L + countToEval.toLong()
+        )
 
         return BacktestResult(
             juego = juego,
